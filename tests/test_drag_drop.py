@@ -122,13 +122,13 @@ class Env:
         pos = self.bar_center() if pos is None else pos
         ev = QDragEnterEvent(QPoint(int(pos.x()), int(pos.y())), COPY, md, NO_BUTTON, NO_MOD)
         _APP.sendEvent(self.window.windowHandle(), ev)
-        return ev.isAccepted()
+        return _drop_offered(ev)
 
     def drag_move(self, md: QMimeData, pos: QPointF | None = None) -> bool:
         pos = self.bar_center() if pos is None else pos
         ev = QDragMoveEvent(QPoint(int(pos.x()), int(pos.y())), COPY, md, NO_BUTTON, NO_MOD)
         _APP.sendEvent(self.window.windowHandle(), ev)
-        return ev.isAccepted()
+        return _drop_offered(ev)
 
     def drop(self, md: QMimeData, pos: QPointF | None = None) -> bool:
         """Full gesture: drag enters, then the file is released at the same point."""
@@ -148,6 +148,11 @@ class Env:
         _APP.processEvents()
         assert w._landing_open and w._light_file_browser is not None
         assert w._light_file_browser.isVisible(), "file browser did not open"
+
+
+def _drop_offered(ev) -> bool:
+    """True when the cursor would show that a drop is allowed here."""
+    return ev.isAccepted() and ev.dropAction() != Qt.DropAction.IgnoreAction
 
 
 def _run(fn):
@@ -265,6 +270,19 @@ def test_drop_on_browser_search_box_starts_file():
         md.setText(str(f))  # some apps send the path as text too; text boxes would take it
         assert env.drop(md, pos), "drop on the browser's search box was refused"
         assert box.text() == "", "the dropped file was typed into the search box"
+        _assert_started(env, f)
+    _run(body)
+
+
+def test_file_entering_beside_bar_can_still_be_dropped_on_it():
+    def body(env: Env):
+        f = env.file("talk.wav")
+        md = env.mime(f)
+        bar = env.window._function_bar_rect()
+        beside = QPointF(bar.left() - 60, bar.center().y())
+        assert not env.drag_enter(md, beside), "drop shown as allowed beside the Function Bar"
+        assert env.drag_move(md), "moving onto the Function Bar after entering beside it was refused"
+        assert env.drop(md), "drop after entering beside the Function Bar was refused"
         _assert_started(env, f)
     _run(body)
 

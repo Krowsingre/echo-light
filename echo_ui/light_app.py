@@ -600,18 +600,47 @@ class EchoLightWindow(EchoWindow):
         paths = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()]
         return [p for p in paths if os.path.isfile(p) and Path(p).suffix.lower() in MEDIA_EXTENSIONS]
 
-    def _drop_allowed(self, event) -> bool:
+    def _drag_usable(self, event) -> bool:
         busy = self._transcription_controls_locked() or (self._validation_worker and self._validation_worker.isRunning())
-        return bool(not busy and self._drop_target_contains(event.position()) and self._dropped_media_paths(event))
+        return bool(not busy and self._dropped_media_paths(event))
+
+    def _drop_allowed(self, event) -> bool:
+        return self._drag_usable(event) and self._drop_target_contains(event.position())
+
+    def _set_drag_pressed(self, pressed: bool) -> None:
+        # A file held over the Function Bar shows the same pressed state as a
+        # mouse press. The pressed look is Home-only, so never while the browser is open.
+        pressed = bool(pressed and not self._landing_open)
+        if pressed != self._function_pressed:
+            self._function_pressed = pressed
+            self.update(self._function_bar_rect().toAlignedRect())
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if self._drop_allowed(event):
-            event.acceptProposedAction(); return
-        event.ignore()
+        # Accept any usable file wherever it enters the window. Qt sends no
+        # further move events after a refused enter, so a file that came in
+        # beside the Function Bar could otherwise never be dropped on it.
+        if not self._drag_usable(event):
+            self._set_drag_pressed(False)
+            event.ignore(); return
+        event.accept()
+        self.dragMoveEvent(event)
 
-    dragMoveEvent = dragEnterEvent
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        allowed = self._drop_allowed(event)
+        self._set_drag_pressed(allowed)
+        if allowed:
+            event.acceptProposedAction()
+        else:
+            # Keep receiving moves, but show the no-drop cursor off the bar.
+            event.setDropAction(Qt.DropAction.IgnoreAction)
+            event.accept()
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self._set_drag_pressed(False)
+        super().dragLeaveEvent(event)
 
     def dropEvent(self, event) -> None:  # noqa: N802
+        self._set_drag_pressed(False)
         if not self._drop_allowed(event):
             event.ignore(); return
         valid = self._dropped_media_paths(event)
