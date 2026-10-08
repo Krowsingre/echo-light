@@ -27,5 +27,8 @@ Closing the window during a job asks for confirmation; Echo Light closes only af
 ## Logs
 Runtime logs are written to the `logs` folder next to the app.
 
+## Self-test
+Run `self_test_echo_light.bat` to check that the assets are intact and the libraries import. It opens no window.
+
 ## Tests
 Run each script in `tests` with the app's Python, for example `.venv\Scripts\python.exe tests\test_critical_fixes.py`.

@@ -1,5 +1,11 @@
 from __future__ import annotations
 import logging
+import sys
+
+if "--self-test" in sys.argv[1:]:
+    from echo_ui.light_selftest import run_self_test
+    raise SystemExit(run_self_test())
+
 from echo_ui.logging_setup import configure_logging
 
 configure_logging()

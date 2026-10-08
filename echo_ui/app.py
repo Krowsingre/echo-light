@@ -33,7 +33,6 @@ from PyQt6.QtWidgets import QAbstractButton, QApplication, QFileDialog, QGraphic
 
 from .assets import asset
 from .shortcuts import FunctionIds, ShortcutIds, build_default_registry
-from .model_catalog import InstalledWhisperModel, discover_installed_whisper_models
 
 LOG = logging.getLogger("echo.gui")
 RENDER_LOG = logging.getLogger("echo.render")
@@ -726,8 +725,6 @@ class EchoWindow(QWidget):
         self._shortcut_registry = build_default_registry()
         self._alt_mode = False
         self._os_selection_index: int | None = None
-        self._last_escape_press = 0.0
-        self._current_process_cancel_handler = None
         self._wire_shortcut_functions()
 
         # Diagnostic-only state. This build intentionally preserves the OSBar
@@ -756,8 +753,6 @@ class EchoWindow(QWidget):
         handlers = {
             FunctionIds.OS_NAVIGATION_MODE: self._enter_alt_mode,
             FunctionIds.HOME: self._return_home,
-            FunctionIds.FORCE_EXIT_APP: self._force_exit_app,
-            FunctionIds.CANCEL_CURRENT_PROCESS: self._cancel_current_process,
             FunctionIds.RESET_WINDOW: self._reset_default_geometry,
             FunctionIds.OS_SELECT_PREVIOUS: lambda: self._move_os_selection(-1),
             FunctionIds.OS_SELECT_NEXT: lambda: self._move_os_selection(1),
@@ -765,10 +760,6 @@ class EchoWindow(QWidget):
         }
         for designation, handler in handlers.items():
             self._shortcut_registry.set_function_handler(designation, handler)
-
-    def set_current_process_cancel_handler(self, handler) -> None:
-        """Future process-owning features can register one current cancel hook."""
-        self._current_process_cancel_handler = handler
 
     def _os_buttons(self) -> tuple[WindowButton, WindowButton, WindowButton]:
         return (self.min_btn, self.max_btn, self.close_btn)
@@ -807,37 +798,11 @@ class EchoWindow(QWidget):
         self._clear_os_selection()
         self._close_landing()
 
-    def _cancel_current_process(self) -> None:
-        LOG.info("Shortcut: cancel current process and return home")
-        handler = self._current_process_cancel_handler
-        self._current_process_cancel_handler = None
-        if handler is not None:
-            try:
-                handler()
-            except Exception:
-                LOG.exception("Current process cancel handler failed")
-        self._return_home()
 
-    def _force_exit_app(self) -> None:
-        LOG.critical("Shortcut: rapid double-Esc force exit")
-        root = logging.getLogger()
-        for handler in root.handlers:
-            try:
-                handler.flush()
-            except Exception:
-                pass
-        os._exit(0)
 
     def _handle_escape_press(self, alt_active: bool) -> None:
-        now = time.monotonic()
-        if (now - self._last_escape_press) <= self.ESC_DOUBLE_TAP_SECONDS:
-            self._last_escape_press = 0.0
-            self._shortcut_registry.invoke_shortcut(ShortcutIds.ESC_DOUBLE)
-            return
-        self._last_escape_press = now
-        self._shortcut_registry.invoke_shortcut(
-            ShortcutIds.ALT_ESC if alt_active else ShortcutIds.ESC
-        )
+        """ESC is handled by the window class that owns the app's behavior (Echo Light)."""
+
 
     @staticmethod
     def _number_shortcut_for_key(key: int) -> str | None:
@@ -999,8 +964,7 @@ class EchoWindow(QWidget):
                 LOG.debug("DWM non-client policy returned %s", result)
 
             # 2) Disable native rounding in every state. Echo's restored corner
-            #    shape comes only from background.png; maximized uses the square
-            #    asset.
+            #    shape comes only from the painted background_square.png asset.
             corner_pref = ctypes.c_int(self._DWMWCP_DONOTROUND)
             result = dwm.DwmSetWindowAttribute(
                 ctypes.c_void_p(hwnd),
@@ -1905,8 +1869,9 @@ class EchoWindow(QWidget):
             self._paint_outline_sections(painter)
         painter.restore()
 
-    def _refresh_installed_models(self) -> list[InstalledWhisperModel]:
-        models = discover_installed_whisper_models()
+    def _refresh_installed_models(self) -> list:
+        # Echo Light uses one fixed model and has no model picker.
+        models: list = []
         selected = next((m for m in models if m.key == self._transcribe_model_key), None)
         if self._transcribe_model_key is not None and selected is None:
             LOG.info("MODEL_SELECTION_INVALIDATED removed_key=%s", self._transcribe_model_key)
@@ -1916,10 +1881,10 @@ class EchoWindow(QWidget):
         LOG.info("INSTALLED_MODELS count=%d models=%s", len(models), [m.model_id for m in models])
         return models
 
-    def _selected_installed_model(self) -> InstalledWhisperModel | None:
+    def _selected_installed_model(self):
         return next((m for m in self._refresh_installed_models() if m.key == self._transcribe_model_key), None)
 
-    def _supported_transcription_languages(self, model: InstalledWhisperModel | None = None) -> list[tuple[str, str | None]]:
+    def _supported_transcription_languages(self, model=None) -> list[tuple[str, str | None]]:
         """Return only languages supported by the selected installed model."""
         if model is None:
             model = self._selected_installed_model()
