@@ -31,7 +31,6 @@ def configure_logging() -> Path:
     log_file = log_dir / "echo.log"
     crash_file = log_dir / "crash.log"
     native_file = log_dir / "native_fault.log"
-    render_file = log_dir / "render_diagnostics.log"
 
     log_format = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
     logging.basicConfig(
@@ -42,21 +41,6 @@ def configure_logging() -> Path:
             logging.StreamHandler(sys.stdout),
         ],
         force=True,
-    )
-
-    # Dedicated rendering diagnostics are intentionally separated from the
-    # general runtime log so the user can send one small file after testing.
-    render_logger = logging.getLogger("echo.render")
-    render_logger.setLevel(logging.INFO)
-    render_logger.propagate = False
-    render_handler = logging.FileHandler(render_file, encoding="utf-8")
-    render_handler.setFormatter(logging.Formatter(log_format))
-    render_logger.handlers = [render_handler]
-    render_logger.info(
-        "render diagnostics initialized | pid=%s | python=%s | cwd=%s",
-        os.getpid(),
-        sys.version.replace("\n", " "),
-        os.getcwd(),
     )
 
     try:

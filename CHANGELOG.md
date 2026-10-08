@@ -1,5 +1,16 @@
 # Echo Light changelog
 
+## v0.0.6 Alpha
+Echo Light now has its own window shell. What you see and how it behaves are unchanged, except for one small fix noted below.
+- Replaced echo_ui/app.py (the full Echo Transcriber window, 3,106 lines) with echo_ui/light_shell.py (1,499 lines). The window, buttons, mic, drag, resize, Alt navigation and Function Bar expansion carry over; the full app's tabs, panels, Settings, model and language menus, file dialogs, upload bar, Recent Sessions slots and brand-variant loader are gone. app.py is deleted.
+- Renders of the idle, resized, pressed, hovered, message, transcribing and file-browser states are pixel-identical to v0.0.5 (checked offscreen).
+- Fixed: the landing's old full-app tab strip was still live in a 2 px margin around the file browser. Clicking in the top-right corner of that margin closed the file browser. It now does nothing.
+- The window title is now "Echo Light" from the start (it briefly read "Echo Transcriber").
+- Removed render diagnostics (render_diagnostics.log is no longer created).
+- Removed 202 unused images from assets/ (the old landing background, the brand master and its brand_variants folder, and the five tab icons). assets/ now holds exactly the 12 files Echo Light loads, matching LOCKED_VISUAL_ASSETS.sha256.
+- Renamed internals: the output folder field is _save_dir; the landing painter is _paint_landing_layer.
+- Added tests/test_shell.py (23 tests: what was removed, plus window drag, resize, buttons, Alt navigation and landing clicks with real mouse and key events). Updated test_strip.py and diagnostic_visual_lock_validation.py for the new file.
+
 ## v0.0.5 Alpha
 Strip pass: full Echo Transcriber leftovers removed. Echo Light's behavior is unchanged.
 - Removed the full-app launchers (main.py, run_windows.bat, run_windows_debug.bat, self_test_windows.bat). run_echo_light.bat is the way to start Echo Light.

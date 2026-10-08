@@ -3,12 +3,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PyQt6.QtCore import QDir, QModelIndex, QPointF, QSortFilterProxyModel, Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QColor, QDesktopServices, QFileSystemModel, QPainter, QPen
+from PyQt6.QtCore import QDir, QModelIndex, QPointF, QSortFilterProxyModel, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFileSystemModel, QPainter, QPen
 from PyQt6.QtWidgets import (
     QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QPushButton, QTreeView, QVBoxLayout,
-    QWidget, QMenu,
+    QMenu,
 )
 
 MEDIA_EXTENSIONS = {

@@ -8,11 +8,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QEasingCurve, QPointF, QRectF, Qt, QThread, QTimer, QUrl, QVariantAnimation, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QFontMetricsF, QIcon, QPainter, QPen
-from PyQt6.QtWidgets import QApplication, QDialogButtonBox, QWidget
+from PyQt6.QtWidgets import QApplication, QWidget
 
-from .app import EchoWindow, TranscriptionWorker, GlassPanelSurface
+from .light_shell import GlassPanelSurface, LightShell, TranscriptionWorker
 from . import APP_VERSION
 from .assets import asset
 from .light_file_browser import EchoLightFileBrowser
@@ -51,7 +51,7 @@ class MediaValidationWorker(QThread):
             self.incompatible.emit(self.path, f"The media file was incompatible: {exc}")
 
 
-class EchoLightWindow(EchoWindow):
+class EchoLightWindow(LightShell):
     UBAR_SECONDARY_TEXT = "OR CLICK HERE TO BROWSE"
 
     """Condensed Echo shell. Heavy work remains outside the GUI thread."""
@@ -267,7 +267,7 @@ class EchoLightWindow(EchoWindow):
         self._animate_landing_to(0.0)
         LOG.info("LIGHT_ECHO_BROWSER_LANDING_COLLAPSE")
 
-    def _paint_tpage(self, painter: QPainter) -> None:
+    def _paint_landing_layer(self, painter: QPainter) -> None:
         """Echo Light has no full-Echo landing tabs or landing pages."""
         return
 
@@ -344,7 +344,7 @@ class EchoLightWindow(EchoWindow):
             return
         self._light_output_dir = out
         self._active_output_dir = out
-        self._tpage_save_dir = out
+        self._save_dir = out
         self._light_state = "fast"
         self._activity_view = "status"
         self._activity_expanded = True

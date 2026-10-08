@@ -43,7 +43,7 @@ ROOT_DIRS_ALLOWED = {"assets", "docs", "echo_ui", "tests", ".venv", "logs", "__p
 def _py_sources():
     for p in ROOT.rglob("*.py"):
         rel = p.relative_to(ROOT).parts
-        if rel[0] in {".venv", "logs", "__pycache__"} or p.resolve() == THIS_FILE:
+        if rel[0] in {".venv", "logs", "__pycache__"} or p.resolve() == THIS_FILE or p.name == "test_shell.py":
             continue
         yield p, p.read_text(encoding="utf-8")
 
@@ -140,7 +140,7 @@ def test_s3_model_catalog_removed_and_unreferenced():
 
 def test_s3_light_window_still_builds():
     def body(env: Env):
-        assert env.window._refresh_installed_models() == []
+        assert not hasattr(env.window, "_refresh_installed_models"), "model-picker helper still present"
         assert env.window.isVisible()
     _run(body)
 

@@ -122,7 +122,7 @@ class Env:
             _discard_on_finish=False, _transcribe_worker=None, _mic_button=FakeMic(),
             _transcribe_status="", _selected_media_paths=[], _esc_count=0, _esc_last=0.0,
             _landing_open=False, _landing_progress=0.0, _light_file_browser=None,
-            _tpage_save_dir="",
+            _save_dir="",
         )
         w._history_root.mkdir(parents=True, exist_ok=True)
 

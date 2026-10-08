@@ -38,7 +38,7 @@ except ImportError:
 _APP = QApplication.instance() or QApplication([])
 
 import echo_ui.light_app as la  # noqa: E402
-from echo_ui.app import WindowButton  # noqa: E402
+from echo_ui.light_shell import WindowButton  # noqa: E402
 
 ALL_MEDIA = [
     ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma",
