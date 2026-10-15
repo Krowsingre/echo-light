@@ -16,16 +16,9 @@ from .light_shell import GlassPanelSurface, LightShell, TranscriptionWorker
 from . import APP_VERSION
 from .assets import asset
 from .light_file_browser import EchoLightFileBrowser
+from .media_types import MEDIA_EXTENSIONS
 
 LOG = logging.getLogger("echo.light")
-
-AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"}
-VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".mpeg", ".mpg", ".ts"}
-
-MEDIA_EXTENSIONS = {
-    ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma",
-    ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".mpeg", ".mpg", ".ts",
-}
 
 
 class MediaValidationWorker(QThread):
@@ -52,9 +45,9 @@ class MediaValidationWorker(QThread):
 
 
 class EchoLightWindow(LightShell):
-    UBAR_SECONDARY_TEXT = "OR CLICK HERE TO BROWSE"
-
     """Condensed Echo shell. Heavy work remains outside the GUI thread."""
+
+    UBAR_SECONDARY_TEXT = "OR CLICK HERE TO BROWSE"
 
     def __init__(self) -> None:
         super().__init__()
@@ -83,14 +76,12 @@ class EchoLightWindow(LightShell):
         self._terminate_button_pressed = False
         self._activity_pointer_pos: QPointF | None = None
         self._history_button_pressed_path: str | None = None
-        self._light_message = ""
         self._light_source = ""
         self._light_output_dir = ""
         # Folder of the job still in progress. Empty once that job has delivered
         # its output or ended, so emergency exit can never discard a finished job.
         self._active_output_dir = ""
         self._light_progress = 0.0
-        self._light_started = False
         self._completion_ready = False
         self._history_scroll_index = 0
         self._cancel_requested = False
@@ -108,7 +99,6 @@ class EchoLightWindow(LightShell):
         self._esc_count = 0
         self._esc_last = 0.0
         self._pending_close = False
-        self._discard_on_finish = False
         self._history_root = Path.home() / "Documents" / "Echo Light"
         self._history_root.mkdir(parents=True, exist_ok=True)
         self._refresh_light_history()
@@ -134,7 +124,7 @@ class EchoLightWindow(LightShell):
         LOG.info("ECHO_LIGHT initialized version=%s output_root=%s", APP_VERSION, self._history_root)
 
     def _light_scale(self) -> float:
-        return max(1.0, min(1.32, min(self.width()/self.INITIAL_W, self.height()/self.INITIAL_H)))
+        return max(1.0, min(1.32, self.width()/self.INITIAL_W, self.height()/self.INITIAL_H))
 
     def _function_bar_rect(self) -> QRectF:
         scale = self._light_scale()
@@ -155,9 +145,6 @@ class EchoLightWindow(LightShell):
         try:
             if self._light_state == "fast" and self._transcribe_worker and self._transcribe_worker.isRunning():
                 self.UBAR_PRIMARY_TEXT = "TRANSCRIBING • CLICK MIC TO CANCEL"
-                self.UBAR_SECONDARY_TEXT = "VERIFY TRANSCRIPT BEFORE USE"
-            elif self._light_state == "live":
-                self.UBAR_PRIMARY_TEXT = "RECORDING • CLICK MIC TO STOP"
                 self.UBAR_SECONDARY_TEXT = "VERIFY TRANSCRIPT BEFORE USE"
             super()._paint_ubar_prompt(painter)
         finally:
@@ -284,13 +271,11 @@ class EchoLightWindow(LightShell):
         if not files:
             return
         media = files[-1]
-        self._selected_media_paths = [media]
         self._light_source = media
         self._light_state = "verifying"
         self._validation_cancel_requested = False
         self._activity_view = "status"
         self._activity_expanded = True
-        self._light_message = "Verifying audio…"
         LOG.info("LIGHT_SOURCE_ACCEPTED source=%s path=%s", source, media)
         worker = MediaValidationWorker(media, self)
         self._validation_worker = worker
@@ -304,7 +289,6 @@ class EchoLightWindow(LightShell):
         self._validation_worker = None
         if self._validation_cancel_requested:
             self._validation_cancel_requested = False
-            self._selected_media_paths = []
             self._light_source = ""
             self._light_state = "idle"
             self._activity_view = "history"
@@ -320,7 +304,6 @@ class EchoLightWindow(LightShell):
         if self._validation_cancel_requested:
             return
         LOG.warning("LIGHT_MEDIA_EJECTED path=%s reason=%s", path, message)
-        self._selected_media_paths = []
         self._light_source = ""
         self._light_state = "message"
         self._add_activity_message(message, activate=True)
@@ -344,15 +327,12 @@ class EchoLightWindow(LightShell):
             return
         self._light_output_dir = out
         self._active_output_dir = out
-        self._save_dir = out
         self._light_state = "fast"
         self._activity_view = "status"
         self._activity_expanded = True
         self._light_progress = 0.0
-        self._light_started = False
         self._completion_ready = False
         self._history_scroll_index = 0
-        self._discard_on_finish = False
         self._cancel_requested = False
         self._transcribe_status = "Starting engine"
         # Echo Light Fast is fixed to the proven Small/Auto-Fast profile.
@@ -372,8 +352,6 @@ class EchoLightWindow(LightShell):
         self._light_progress = float(percent)
         self._transcribe_elapsed = elapsed
         self._transcribe_processed = processed
-        if percent > 0:
-            self._light_started = True
         self.update()
 
     def _light_worker_status(self, message: str) -> None:
@@ -383,16 +361,12 @@ class EchoLightWindow(LightShell):
     def _light_worker_complete(self, output_dir: str) -> None:
         # Output is delivered: from here on this folder belongs to the user.
         self._active_output_dir = ""
-        if self._discard_on_finish:
-            self._delete_session_folder(output_dir)
-            return
         self._light_progress = 100.0
         self._light_state = "message"
         self._completion_ready = True
         self._activity_return_view = "history"
         self._activity_view = "message"
         self._activity_message = "Transcription complete."
-        self._light_message = self._activity_message
         self._activity_expanded = True
         self._mic_button.setActiveRed(False)
         self._refresh_light_history()
@@ -415,22 +389,12 @@ class EchoLightWindow(LightShell):
     def _light_worker_finished(self) -> None:
         self._active_output_dir = ""
         self._mic_button.setActiveRed(False)
-        if self._discard_on_finish:
-            self._delete_session_folder(self._light_output_dir)
-            self._light_state = "idle"
-            self._activity_view = "history"
-            self._light_message = ""
-            self._discard_on_finish = False
-        elif self._light_state == "fast" and self._cancel_requested:
+        if self._light_state == "fast" and self._cancel_requested:
             # Intentional user cancellation is not a worker failure.
-            partial = self._session_has_output(self._light_output_dir)
             self._completion_ready = False
             self._light_state = "message"
             self._add_activity_message("TRANSCRIPTION CANCELLED • NO FILE CREATED", activate=True)
-            if partial:
-                self._delete_session_folder(self._light_output_dir)
-            else:
-                self._delete_session_folder(self._light_output_dir)
+            self._delete_session_folder(self._light_output_dir)
             self._cancel_requested = False
         self._refresh_light_history()
         if self._pending_close:
@@ -515,7 +479,6 @@ class EchoLightWindow(LightShell):
                 self._validation_cancel_requested = True
                 self._transcribe_status = "Cancelling verification…"
         self.update()
-        self.update()
 
     def _hard_exit_light(self) -> None:
         """Emergency exit: never wait synchronously for workers or cleanup."""
@@ -526,7 +489,6 @@ class EchoLightWindow(LightShell):
         try:
             if self._transcribe_worker and self._transcribe_worker.isRunning():
                 discard = self._active_output_dir
-                self._discard_on_finish = True
                 self._transcribe_worker.cancel()
         except Exception:
             LOG.exception("LIGHT_HARD_EXIT_CANCEL_FAILED")
@@ -548,7 +510,7 @@ class EchoLightWindow(LightShell):
         if (time.monotonic() - self._esc_last) > self.ESC_DOUBLE_TAP_SECONDS:
             self._esc_count = 0
 
-    def _handle_escape_press(self, alt_active: bool) -> None:
+    def _handle_escape_press(self) -> None:
         if self._landing_open or self._landing_progress > 0.001:
             self._close_light_landing()
             self._esc_count = 0
@@ -571,9 +533,6 @@ class EchoLightWindow(LightShell):
         # Single ESC is inert while idle. During Fast it requests process termination.
         if (self._transcribe_worker and self._transcribe_worker.isRunning()) or (self._validation_worker and self._validation_worker.isRunning()):
             self._request_termination_confirmation(closing=False)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
 
     def closeEvent(self, event) -> None:  # noqa: N802
         if (self._transcribe_worker and self._transcribe_worker.isRunning()) or (self._validation_worker and self._validation_worker.isRunning()):
@@ -661,7 +620,6 @@ class EchoLightWindow(LightShell):
         if self._activity_view != "message":
             self._activity_return_view = self._activity_view
         self._activity_message = message
-        self._light_message = message
         if activate:
             self._activity_view = "message"
             self._activity_expanded = True
@@ -672,7 +630,6 @@ class EchoLightWindow(LightShell):
         if self._terminate_confirmation_pending:
             return
         self._activity_message = ""
-        self._light_message = ""
         views = self._available_activity_views()
         preferred = self._activity_return_view
         self._activity_view = preferred if preferred in views else ("status" if "status" in views else "history")
@@ -687,7 +644,6 @@ class EchoLightWindow(LightShell):
         self._termination_confirmation_kind = None
         self._pending_close = False
         self._activity_message = ""
-        self._light_message = ""
         views = self._available_activity_views()
         preferred = self._activity_return_view
         self._activity_view = preferred if preferred in views else ("status" if "status" in views else "history")
@@ -1045,12 +1001,6 @@ class EchoLightWindow(LightShell):
 
     def _terminate_button_rect(self, rect: QRectF) -> QRectF:
         return QRectF(rect.right()-156, rect.bottom()-34, 140, 22)
-
-    def _paint_empty_session_slots(self, painter: QPainter) -> None:
-        return
-
-    def _paint_session_header(self, painter: QPainter) -> None:
-        return
 
     def _paint_center_identity(self, painter: QPainter) -> None:
         title_font = QFont("Segoe UI")

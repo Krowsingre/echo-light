@@ -579,8 +579,6 @@ class LightShell(QWidget):
         # control and is never translated by this state.
         self._function_pressed = False
         self._function_press_armed = False
-        self._selected_media_paths: list[str] = []
-        self._save_dir: str = ""
         # tSet 1: first functional transcription controls/state.
         self._transcribe_worker: TranscriptionWorker | None = None
         self._transcribe_elapsed = 0.0
@@ -719,7 +717,7 @@ class LightShell(QWidget):
             )
 
             if key == Qt.Key.Key_Escape and not event.isAutoRepeat():
-                self._handle_escape_press(alt_active)
+                self._handle_escape_press()
                 return True
 
             if alt_active:
@@ -1144,9 +1142,9 @@ class LightShell(QWidget):
             return 0.0
         return sum(metrics.horizontalAdvance(ch) for ch in text) + tracking * (len(text) - 1)
 
-    @classmethod
+    @staticmethod
     def _draw_tracked_text(
-        cls, painter: QPainter, text: str, x: float, baseline_y: float,
+        painter: QPainter, text: str, x: float, baseline_y: float,
         font: QFont, color: QColor, tracking: float,
     ) -> float:
         painter.save()
@@ -1210,8 +1208,6 @@ class LightShell(QWidget):
             painter.save()
             painter.setOpacity(max(0.0, 1.0 - self._landing_progress))
             self._paint_session_bar(painter)
-            self._paint_empty_session_slots(painter)
-            self._paint_session_header(painter)
             painter.restore()
             self._paint_center_identity(painter)
             self._paint_brand_top_left(painter)
@@ -1237,8 +1233,6 @@ class LightShell(QWidget):
         painter.save()
         painter.setOpacity(max(0.0, 1.0 - self._landing_progress))
         self._paint_session_bar(painter)
-        self._paint_empty_session_slots(painter)
-        self._paint_session_header(painter)
         painter.restore()
         self._paint_center_identity(painter)
         self._paint_brand_top_left(painter)

@@ -11,10 +11,7 @@ from PyQt6.QtWidgets import (
     QMenu,
 )
 
-MEDIA_EXTENSIONS = {
-    ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma",
-    ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".mpeg", ".mpg", ".ts",
-}
+from .media_types import MEDIA_EXTENSIONS, MEDIA_FILTER_LABEL
 
 
 class MediaProxy(QSortFilterProxyModel):
@@ -117,7 +114,7 @@ class EchoLightFileBrowser(QFrame):
         labels.addWidget(QLabel("File name:")); labels.addWidget(QLabel("Files of type:"))
         fields = QVBoxLayout(); fields.setSpacing(7)
         self.filename = QLineEdit(); self.filename.setObjectName("filename")
-        self.filetype = QComboBox(); self.filetype.addItem("Media files (*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.opus *.wma *.mp4 *.m4v *.mov *.avi *.mkv *.webm *.wmv *.mpeg *.mpg *.ts)")
+        self.filetype = QComboBox(); self.filetype.addItem(MEDIA_FILTER_LABEL)
         fields.addWidget(self.filename); fields.addWidget(self.filetype)
         actions = QVBoxLayout(); actions.setSpacing(7)
         self.open_btn = QPushButton("OPEN"); self.cancel_btn = QPushButton("CANCEL")

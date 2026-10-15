@@ -114,15 +114,14 @@ class Env:
             _light_state="idle", _activity_view="history", _activity_expanded=False,
             _activity_message="", _activity_return_view="history",
             _terminate_confirmation_pending=False, _termination_confirmation_kind=None,
-            _terminate_button_pressed=False, _light_message="", _light_source="",
+            _terminate_button_pressed=False, _light_source="",
             _light_output_dir="", _active_output_dir="", _light_progress=0.0,
-            _light_started=False, _completion_ready=False, _history_scroll_index=0,
+            _completion_ready=False, _history_scroll_index=0,
             _cancel_requested=False, _validation_worker=None,
             _validation_cancel_requested=False, _pending_close=False,
-            _discard_on_finish=False, _transcribe_worker=None, _mic_button=FakeMic(),
-            _transcribe_status="", _selected_media_paths=[], _esc_count=0, _esc_last=0.0,
+            _transcribe_worker=None, _mic_button=FakeMic(),
+            _transcribe_status="", _esc_count=0, _esc_last=0.0,
             _landing_open=False, _landing_progress=0.0, _light_file_browser=None,
-            _save_dir="",
         )
         w._history_root.mkdir(parents=True, exist_ok=True)
 
@@ -151,7 +150,6 @@ class Env:
         w._activity_expanded = True
         w._completion_ready = False
         w._cancel_requested = False
-        w._discard_on_finish = False
         w._transcribe_worker = worker
         return worker, out
 
@@ -188,7 +186,7 @@ class Env:
         with patch.object(la.os, "_exit", side_effect=HardExit):
             try:
                 for _ in range(3):
-                    self.window._handle_escape_press(False)
+                    self.window._handle_escape_press()
             except HardExit:
                 return True
         return False
@@ -223,10 +221,10 @@ def test_c1_esc_mash_after_closing_browser_keeps_completed_transcript():
         with patch.object(la.os, "_exit", side_effect=HardExit):
             exited = False
             try:
-                w._handle_escape_press(False)  # closes the browser
+                w._handle_escape_press()  # closes the browser
                 w._landing_open, w._landing_progress = False, 0.0  # collapse animation done
                 for _ in range(3):
-                    w._handle_escape_press(False)
+                    w._handle_escape_press()
             except HardExit:
                 exited = True
         assert exited
@@ -286,8 +284,8 @@ def test_c2_unconfirmed_close_does_not_close_when_job_completes():
 def test_c2_unconfirmed_double_esc_does_not_close_when_job_completes():
     def body(env: Env):
         worker, out = env.start_job()
-        env.window._handle_escape_press(False)
-        env.window._handle_escape_press(False)  # double ESC -> close prompt
+        env.window._handle_escape_press()
+        env.window._handle_escape_press()  # double ESC -> close prompt
         assert env.window._termination_confirmation_kind == "app"
         env.complete_job(worker, out)
         assert TimerRecorder.closes() == 0, "app closed without CONFIRM CLOSE"
@@ -349,8 +347,8 @@ def test_c2_confirmed_close_during_verification_closes_after_verifier_stops():
 
 def test_c2_confirmed_close_when_idle_closes_immediately():
     def body(env: Env):
-        env.window._handle_escape_press(False)
-        env.window._handle_escape_press(False)
+        env.window._handle_escape_press()
+        env.window._handle_escape_press()
         assert env.window._terminate_confirmation_pending
         env.window._confirm_termination()
         assert TimerRecorder.closes() == 1
@@ -371,7 +369,7 @@ def test_c2_cancelled_close_prompt_never_closes():
 def test_c2_process_confirmation_does_not_close_app():
     def body(env: Env):
         worker, _out = env.start_job()
-        env.window._handle_escape_press(False)  # single ESC -> stop-job prompt
+        env.window._handle_escape_press()  # single ESC -> stop-job prompt
         assert env.window._termination_confirmation_kind == "process"
         env.window._confirm_termination()
         worker.running = False

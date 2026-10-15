@@ -1,5 +1,15 @@
 # Echo Light changelog
 
+## v0.0.7 Alpha
+Strip list finished (S8, S9, S10). What you see and how it behaves are unchanged.
+- README.md rewritten for Echo Light only: install, run, using it, ESC, logs, self-test, tests and files. No mention of the full app.
+- Removed two old test scripts that only matched strings in source (diagnostic_visual_lock_validation.py, echo_light_fast_hardening_validation.py). The behavior tests (test_shell, test_drag_drop, test_drag_pressed, test_critical_fixes) cover what they checked.
+- Removed dead code inside Light: the unused "live" state, write-only attributes (_light_message, _light_started, _discard_on_finish, _selected_media_paths, _save_dir), a dead resizeEvent, a duplicate update() call, two empty hooks, an identical if/else, unused imports and AUDIO/VIDEO extension lists.
+- New echo_ui/media_types.py holds the single list of supported file types (MEDIA_EXTENSIONS) used by drops and the file browser.
+- _handle_escape_press no longer takes an unused argument.
+- Added tests/test_cleanup.py (22 tests) so these things cannot creep back.
+- Renders are pixel-identical to v0.0.5.
+
 ## v0.0.6 Alpha
 Echo Light now has its own window shell. What you see and how it behaves are unchanged, except for one small fix noted below.
 - Replaced echo_ui/app.py (the full Echo Transcriber window, 3,106 lines) with echo_ui/light_shell.py (1,499 lines). The window, buttons, mic, drag, resize, Alt navigation and Function Bar expansion carry over; the full app's tabs, panels, Settings, model and language menus, file dialogs, upload bar, Recent Sessions slots and brand-variant loader are gone. app.py is deleted.

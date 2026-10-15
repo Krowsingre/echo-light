@@ -167,7 +167,7 @@ def _assert_started(env: Env, path: Path) -> None:
     w = env.window
     assert FakeValidationWorker.started == [os.path.abspath(path)], f"started {FakeValidationWorker.started}"
     assert w._light_state == "verifying", f"state is {w._light_state!r}"
-    assert w._light_message.startswith("Verifying audio"), f"message is {w._light_message!r}"
+    assert w._activity_view == "status" and w._activity_expanded, "the status panel did not open for the verifying file"
 
 
 def _assert_nothing_started(env: Env) -> None:
