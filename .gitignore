@@ -1,0 +1,7 @@
+# Local Python environment (install_windows.bat)
+.venv/
+__pycache__/
+*.pyc
+
+# Runtime logs
+/logs/
