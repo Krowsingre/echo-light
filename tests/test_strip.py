@@ -37,6 +37,8 @@ ROOT_ALLOWED = {
     "CHANGELOG.md", "LOCKED_VISUAL_ASSETS.sha256", "README.md", "VERSION.txt", "install_windows.bat",
     "main_light.py", "requirements.txt", "run_echo_light.bat", "self_test_echo_light.bat",
 }
+# Present in a git checkout, never in the release zip.
+REPO_ONLY = {".git", ".gitignore"}
 ROOT_DIRS_ALLOWED = {"assets", "docs", "echo_ui", "tests", ".venv", "logs", "__pycache__", ".pytest_cache", ".ruff_cache"}
 
 
@@ -202,10 +204,10 @@ def test_s6_kept_assets_all_present():
 # ---------------------------------------------------------------- S7 package root
 def test_s7_package_root_holds_only_light_files():
     files = {p.name for p in ROOT.iterdir() if p.is_file()}
-    extra = files - ROOT_ALLOWED
+    extra = files - ROOT_ALLOWED - REPO_ONLY
     assert not extra, f"non-shipping files in the package root: {sorted(extra)}"
     dirs = {p.name for p in ROOT.iterdir() if p.is_dir()}
-    assert not (dirs - ROOT_DIRS_ALLOWED), sorted(dirs - ROOT_DIRS_ALLOWED)
+    assert not (dirs - ROOT_DIRS_ALLOWED - REPO_ONLY), sorted(dirs - ROOT_DIRS_ALLOWED - REPO_ONLY)
 
 
 def test_s7_reference_spec_moved_to_docs():
