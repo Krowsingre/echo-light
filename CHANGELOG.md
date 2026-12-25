@@ -1,5 +1,13 @@
 # Echo Light changelog
 
+## v0.0.8 Alpha
+Echo Light can now be installed, and updates itself.
+- Added a Windows installer, Echo-Light-Setup.exe. It needs no Python and no administrator.
+- Added CHECK FOR UPDATES in the bottom-right corner. When a newer version is out it says UPDATE NOW, also after a restart, until the update is installed.
+- Added the UPDATE ON LAUNCH switch, on by default. It never interrupts a file you have already started on.
+- The installed app keeps its logs and settings in %LOCALAPPDATA%\Echo Light.
+- av is now 18.1.1. Version 18.1.0 was withdrawn for a memory corruption bug.
+
 ## v0.0.7 Alpha
 Strip list finished (S8, S9, S10). What you see and how it behaves are unchanged.
 - README.md rewritten for Echo Light only: install, run, using it, ESC, logs, self-test, tests and files. No mention of the full app.

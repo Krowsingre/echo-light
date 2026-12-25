@@ -12,9 +12,15 @@ _LOG_DIR: Optional[Path] = None
 _NATIVE_FAULT_HANDLE: Optional[TextIO] = None
 
 
-def app_root() -> Path:
+def data_dir() -> Path:
+    """Where Echo Light keeps its settings, and the installed app its logs."""
+    return Path.home() / "AppData" / "Local" / "Echo Light"
+
+
+def _log_root() -> Path:
+    # Installed: outside the program folder, which every update replaces.
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        return data_dir()
     return Path(__file__).resolve().parents[1]
 
 
@@ -24,7 +30,7 @@ def configure_logging() -> Path:
     if _LOG_DIR is not None:
         return _LOG_DIR
 
-    log_dir = app_root() / "logs"
+    log_dir = _log_root() / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     _LOG_DIR = log_dir
 
@@ -32,14 +38,15 @@ def configure_logging() -> Path:
     crash_file = log_dir / "crash.log"
     native_file = log_dir / "native_fault.log"
 
+    handlers: list[logging.Handler] = [logging.FileHandler(log_file, encoding="utf-8")]
+    if sys.stdout is not None:  # the installed app has no console
+        handlers.append(logging.StreamHandler(sys.stdout))
+
     log_format = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
     logging.basicConfig(
         level=logging.INFO,
         format=log_format,
-        handlers=[
-            logging.FileHandler(log_file, encoding="utf-8"),
-            logging.StreamHandler(sys.stdout),
-        ],
+        handlers=handlers,
         force=True,
     )
 
@@ -59,7 +66,8 @@ def configure_logging() -> Path:
         except Exception:
             pass
         logging.getLogger("echo.crash").critical("Unhandled exception\n%s", text)
-        sys.__excepthook__(exc_type, exc_value, exc_tb)
+        if sys.stderr is not None:
+            sys.__excepthook__(exc_type, exc_value, exc_tb)
 
     sys.excepthook = _excepthook
     logging.getLogger("echo.startup").info(

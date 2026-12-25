@@ -6,6 +6,13 @@ if "--self-test" in sys.argv[1:]:
     from echo_ui.light_selftest import run_self_test
     raise SystemExit(run_self_test())
 
+if "--transcribe-worker" in sys.argv[1:]:
+    # The installed app has no separate Python, so it runs its own worker process.
+    sys.argv.remove("--transcribe-worker")
+    sys.stdout.reconfigure(encoding="utf-8")
+    from echo_ui.transcribe_worker import main as run_worker
+    raise SystemExit(run_worker())
+
 from echo_ui.logging_setup import configure_logging
 
 configure_logging()

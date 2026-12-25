@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import shutil
@@ -16,6 +17,8 @@ from .light_shell import GlassPanelSurface, LightShell, TranscriptionWorker
 from . import APP_VERSION
 from .assets import asset
 from .light_file_browser import EchoLightFileBrowser
+from .light_updates import UpdateControls
+from .logging_setup import data_dir
 from .media_types import MEDIA_EXTENSIONS
 
 LOG = logging.getLogger("echo.light")
@@ -102,6 +105,8 @@ class EchoLightWindow(LightShell):
         self._history_root = Path.home() / "Documents" / "Echo Light"
         self._history_root.mkdir(parents=True, exist_ok=True)
         self._refresh_light_history()
+        self._updates = UpdateControls(self, data_dir(), APP_VERSION)
+        self._updates.place(self.width(), self.height())
         # Activity Bar uses the exact Function Bar glass material. The renderer is stateless,
         # so sharing it preserves identical compositing without applying opacity to text/controls.
         # Activity Bar keeps the Function Bar material family/opacity, but uses
@@ -261,6 +266,7 @@ class EchoLightWindow(LightShell):
     def _set_landing_progress(self, value) -> None:
         super()._set_landing_progress(value)
         self._layout_light_file_browser()
+        self._updates.set_visible(self._landing_progress <= 0.001)
         if self._light_file_browser is not None and self._landing_progress < 0.999:
             self._light_file_browser.hide()
 
@@ -543,6 +549,28 @@ class EchoLightWindow(LightShell):
             self._terminate_confirmation_pending = False
             self._termination_confirmation_kind = None
         super().closeEvent(event)
+
+    # ---------- updates ----------
+    def check_for_updates_on_launch(self) -> None:
+        self._updates.check_on_launch()
+
+    def update_message(self, message: str) -> None:
+        if self._terminate_confirmation_pending:
+            return  # never replace a question the user still has to answer
+        self._completion_ready = False
+        self._add_activity_message(message, activate=True)
+
+    def update_blocked(self) -> bool:
+        return bool(self._transcription_controls_locked()
+                    or (self._validation_worker and self._validation_worker.isRunning()))
+
+    def update_unattended(self) -> bool:
+        return (not self._light_source and not self._landing_open and self._landing_progress <= 0.001
+                and self._activity_view == "history" and not self._activity_expanded)
+
+    def close_for_update(self) -> None:
+        LOG.info("LIGHT_CLOSE_FOR_UPDATE")
+        QApplication.exit(0)
 
     # ---------- drag gate ----------
     def _drop_target_contains(self, point: QPointF) -> bool:
@@ -1078,6 +1106,8 @@ class EchoLightWindow(LightShell):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._layout_light_file_browser()
+        if hasattr(self, "_updates"):
+            self._updates.place(self.width(), self.height())
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if self._landing_open or self._landing_progress > 0.001:
@@ -1213,7 +1243,15 @@ class EchoLightWindow(LightShell):
         super().mouseReleaseEvent(event)
 
 
+def _mark_running() -> None:
+    """Hold the named mutex the installer waits on, until this process ends."""
+    ctypes.windll.kernel32.CreateMutexW(None, False, "EchoLightRunning")
+
+
 def run() -> int:
+    installed = bool(getattr(sys, "frozen", False))
+    if installed:
+        _mark_running()
     app = QApplication(sys.argv)
     app.setApplicationName("Echo Light")
     app.setApplicationDisplayName("Echo Light")
@@ -1223,4 +1261,6 @@ def run() -> int:
     app.installEventFilter(window)
     window.show()
     LOG.info("Echo Light %s shown", APP_VERSION)
+    if installed:
+        QTimer.singleShot(1000, window.check_for_updates_on_launch)
     return app.exec()

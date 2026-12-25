@@ -235,10 +235,12 @@ class TranscriptionEngine:
         }
         request_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
 
-        worker_script = Path(__file__).with_name("transcribe_worker.py")
+        if getattr(sys, "frozen", False):
+            worker_command = [sys.executable, "--transcribe-worker"]
+        else:
+            worker_command = [sys.executable, str(Path(__file__).with_name("transcribe_worker.py"))]
         args = [
-            sys.executable,
-            str(worker_script),
+            *worker_command,
             "--request", str(request_path),
             "--result", str(result_path),
             "--log", str(worker_log),
