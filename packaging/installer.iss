@@ -53,14 +53,24 @@ Type: filesandordirs; Name: "{localappdata}\{#AppName}"
   runs out of sight and shows only that picture, in the same place, until the new
   version's own card is up. }
 var
-  Card: TSetupForm;
+  Card: HWND;
   AppFile: String;
 
+function CreateWindowEx(ExStyle: DWORD; ClassName, WindowName: String; Style: DWORD; X, Y, Width, Height: Integer;
+  Parent: HWND; Menu, Instance, Param: THandle): HWND;
+  external 'CreateWindowExW@user32.dll stdcall';
+function DestroyWindow(Wnd: HWND): BOOL;
+  external 'DestroyWindow@user32.dll stdcall';
+function LoadImage(Instance: THandle; Name: String; ImageType: UINT; Width, Height: Integer; Flags: UINT): THandle;
+  external 'LoadImageW@user32.dll stdcall';
 function CreateRoundRectRgn(Left, Top, Right, Bottom, Width, Height: Integer): THandle;
   external 'CreateRoundRectRgn@gdi32.dll stdcall';
 function SetWindowRgn(Wnd: HWND; Region: THandle; Redraw: BOOL): Integer;
   external 'SetWindowRgn@user32.dll stdcall';
-
+function GetWindowRect(Wnd: HWND; var Rect: TRect): BOOL;
+  external 'GetWindowRect@user32.dll stdcall';
+function UpdateWindow(Wnd: HWND): BOOL;
+  external 'UpdateWindow@user32.dll stdcall';
 function SetWindowPos(Wnd, After: HWND; X, Y, Width, Height: Integer; Flags: UINT): BOOL;
   external 'SetWindowPos@user32.dll stdcall';
 
@@ -69,26 +79,24 @@ begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
 end;
 
+{ A plain Windows picture window: it takes the picture's size and redraws itself. }
 procedure ShowCard;
 var
-  Picture: TBitmapImage;
+  Picture: THandle;
+  Size: TRect;
   Corner: Integer;
 begin
-  Card := CreateCustomForm(100, 100, True, True);
-  Card.BorderStyle := bsNone;
-  Card.Caption := 'Updating Echo Light';
-  Card.Position := poDesigned;
-  Picture := TBitmapImage.Create(Card);
-  Picture.Parent := Card;
-  Picture.AutoSize := True;
-  Picture.Bitmap.LoadFromFile(ExpandConstant('{param:CARD}'));
-  { Set directly, as the form's own Left and Top can end up a pixel off. }
-  SetWindowPos(Card.Handle, 0, StrToInt(ExpandConstant('{param:CARDX|0}')), StrToInt(ExpandConstant('{param:CARDY|0}')),
-    Picture.Bitmap.Width, Picture.Bitmap.Height, $10 { SWP_NOACTIVATE });
+  Picture := LoadImage(0, ExpandConstant('{param:CARD}'), 0 { IMAGE_BITMAP }, 0, 0, $10 { LR_LOADFROMFILE });
+  if Picture = 0 then
+    Exit;
+  Card := CreateWindowEx($80 { WS_EX_TOOLWINDOW }, 'STATIC', 'Updating Echo Light', $8000000E { WS_POPUP, SS_BITMAP },
+    StrToInt(ExpandConstant('{param:CARDX|0}')), StrToInt(ExpandConstant('{param:CARDY|0}')), 0, 0, 0, 0, 0, 0);
+  SendMessage(Card, $0172 { STM_SETIMAGE }, 0, Picture);
+  GetWindowRect(Card, Size);
   Corner := 2 * StrToInt(ExpandConstant('{param:CARDR|0}'));
-  SetWindowRgn(Card.Handle, CreateRoundRectRgn(0, 0, Card.Width + 1, Card.Height + 1, Corner, Corner), False);
-  Card.Show;
-  Card.Update;
+  SetWindowRgn(Card, CreateRoundRectRgn(0, 0, Size.Right - Size.Left + 1, Size.Bottom - Size.Top + 1, Corner, Corner), False);
+  SetWindowPos(Card, 0, 0, 0, 0, 0, $53 { NOSIZE, NOMOVE, NOACTIVATE, SHOWWINDOW });
+  UpdateWindow(Card);
 end;
 
 procedure InitializeWizard;
@@ -142,8 +150,8 @@ begin
       end;
       Sleep(150);
     end;
-  if Card <> nil then
-    Card.Free;
+  if Card <> 0 then
+    DestroyWindow(Card);
 end;
 
 function InitializeUninstall: Boolean;
