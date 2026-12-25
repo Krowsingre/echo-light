@@ -10,12 +10,13 @@ from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QEasingCurve, QPointF, QRectF, Qt, QThread, QTimer, QUrl, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QFontMetricsF, QIcon, QPainter, QPen
-from PyQt6.QtWidgets import QApplication, QDialogButtonBox, QWidget
+from PyQt6.QtWidgets import QApplication, QDialogButtonBox
 
 from .app import EchoWindow, TranscriptionWorker, GlassPanelSurface
 from . import APP_VERSION
 from .assets import asset
-from .light_file_browser import EchoLightFileBrowser
+from .light_file_browser import EchoLightFileBrowser, documents_dir
+from .light_model import MODEL_REPO, find_local_model
 
 LOG = logging.getLogger("echo.light")
 
@@ -59,8 +60,8 @@ class EchoLightWindow(EchoWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Echo Light")
-        # Files are dropped onto the Function Bar, which is painted by this window,
-        # so the window itself must accept drops or Windows refuses them outright.
+        # The Function Bar is painted, not a child widget, so the window itself must
+        # accept drops or Qt never delivers dragEnterEvent/dropEvent to the drag gate.
         self.setAcceptDrops(True)
         # Echo Light currently treats the approved default window as its minimum.
         self.setMinimumSize(self.INITIAL_W, self.INITIAL_H)
@@ -109,8 +110,14 @@ class EchoLightWindow(EchoWindow):
         self._esc_last = 0.0
         self._pending_close = False
         self._discard_on_finish = False
-        self._history_root = Path.home() / "Documents" / "Echo Light"
-        self._history_root.mkdir(parents=True, exist_ok=True)
+        self._history_root = documents_dir() / "Echo Light"
+        self._storage_error = ""
+        try:
+            self._history_root.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # Launch must not stop here: show a message once the window is ready.
+            LOG.exception("HISTORY_ROOT_CREATE_FAILED path=%s", self._history_root)
+            self._storage_error = "Echo Light cannot save to your Documents folder. Check that it is available, then restart Echo Light."
         self._refresh_light_history()
         # Activity Bar uses the exact Function Bar glass material. The renderer is stateless,
         # so sharing it preserves identical compositing without applying opacity to text/controls.
@@ -132,6 +139,8 @@ class EchoLightWindow(EchoWindow):
             ),
         )
         LOG.info("ECHO_LIGHT initialized version=%s output_root=%s", APP_VERSION, self._history_root)
+        if self._storage_error:
+            self._add_activity_message(self._storage_error, activate=True)
 
     def _light_scale(self) -> float:
         return max(1.0, min(1.32, min(self.width()/self.INITIAL_W, self.height()/self.INITIAL_H)))
@@ -204,11 +213,6 @@ class EchoLightWindow(EchoWindow):
         if self._light_file_browser is not None:
             return
         browser = EchoLightFileBrowser(self)
-        # Text boxes accept drops by default and would swallow a dropped file as
-        # typed text. Let drops fall through to the window instead.
-        browser.setAcceptDrops(False)
-        for child in browser.findChildren(QWidget):
-            child.setAcceptDrops(False)
         browser.fileChosen.connect(self._light_browser_selected)
         browser.cancelRequested.connect(self._close_light_landing)
         self._light_file_browser = browser
@@ -320,6 +324,7 @@ class EchoLightWindow(EchoWindow):
         if self._validation_cancel_requested:
             return
         LOG.warning("LIGHT_MEDIA_EJECTED path=%s reason=%s", path, message)
+        self._clear_termination_confirmation()
         self._selected_media_paths = []
         self._light_source = ""
         self._light_state = "message"
@@ -334,6 +339,19 @@ class EchoLightWindow(EchoWindow):
         self._start_fast_transcription(path)
 
     def _start_fast_transcription(self, media: str) -> None:
+        # Echo Light never lets the engine resolve a model name (that downloads in the
+        # background and looks like a hang). The installer fetches the model once; if it
+        # is not there, say so plainly instead of starting a job that cannot run.
+        model_dir = find_local_model()
+        if model_dir is None:
+            LOG.error("LIGHT_MODEL_MISSING repo=%s", MODEL_REPO)
+            self._light_state = "message"
+            self._add_activity_message(
+                "The Whisper Small speech model is not installed. Run install_windows.bat to download it, then try again.",
+                activate=True,
+            )
+            self.update()
+            return
         try:
             out = self._new_fast_output_dir(media)
         except Exception as exc:
@@ -356,7 +374,7 @@ class EchoLightWindow(EchoWindow):
         self._cancel_requested = False
         self._transcribe_status = "Starting engine"
         # Echo Light Fast is fixed to the proven Small/Auto-Fast profile.
-        worker = TranscriptionWorker(media, out, ("TXT", "SRT", "VTT"), language=None, model_name="small", parent=self)
+        worker = TranscriptionWorker(media, out, ("TXT", "SRT", "VTT"), language=None, model_name=str(model_dir), parent=self)
         self._transcribe_worker = worker
         worker.progress.connect(self._light_worker_progress)
         worker.status.connect(self._light_worker_status)
@@ -386,6 +404,7 @@ class EchoLightWindow(EchoWindow):
         if self._discard_on_finish:
             self._delete_session_folder(output_dir)
             return
+        self._clear_termination_confirmation()
         self._light_progress = 100.0
         self._light_state = "message"
         self._completion_ready = True
@@ -403,6 +422,7 @@ class EchoLightWindow(EchoWindow):
         if self._cancel_requested:
             LOG.info("LIGHT_FAST_CANCEL_WORKER_EXIT_SUPPRESSED %s", error)
             return
+        self._clear_termination_confirmation()
         self._completion_ready = False
         self._mic_button.setActiveRed(False)
         self._light_state = "message"
@@ -432,6 +452,10 @@ class EchoLightWindow(EchoWindow):
             else:
                 self._delete_session_folder(self._light_output_dir)
             self._cancel_requested = False
+        elif self._light_state == "fast":
+            # The worker ended but never reported a result or an error.
+            LOG.error("LIGHT_FAST_ENDED_WITHOUT_RESULT output=%s", self._light_output_dir)
+            self._light_worker_failed("The transcription engine stopped unexpectedly. Please try again.")
         self._refresh_light_history()
         if self._pending_close:
             self._pending_close = False
@@ -488,6 +512,15 @@ class EchoLightWindow(EchoWindow):
         self.setFocus(Qt.FocusReason.OtherFocusReason)
         LOG.info("LIGHT_TERMINATE_CONFIRMATION_REQUESTED kind=%s active=%s", kind, active)
         self.update()
+
+    def _clear_termination_confirmation(self) -> None:
+        """Drop a pending prompt whose job has just ended; there is nothing left to confirm."""
+        if not self._terminate_confirmation_pending:
+            return
+        LOG.info("LIGHT_TERMINATE_CONFIRMATION_CLEARED kind=%s", self._termination_confirmation_kind)
+        self._terminate_confirmation_pending = False
+        self._termination_confirmation_kind = None
+        self._terminate_button_pressed = False
 
     def _confirm_termination(self) -> None:
         if not self._terminate_confirmation_pending:
@@ -586,37 +619,22 @@ class EchoLightWindow(EchoWindow):
         super().closeEvent(event)
 
     # ---------- drag gate ----------
-    def _drop_target_contains(self, point: QPointF) -> bool:
-        # While the file browser is open it covers the Function Bar; dropping
-        # anywhere on it counts as dropping on the Function Bar.
-        if self._landing_open:
-            return self._landing_rect().contains(point)
-        return self._point_in_function_bar(point)
-
-    def _dropped_media_paths(self, event) -> list[str]:
-        mime = event.mimeData()
-        if not mime.hasUrls():
-            return []
-        paths = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()]
-        return [p for p in paths if os.path.isfile(p) and Path(p).suffix.lower() in MEDIA_EXTENSIONS]
-
-    def _drop_allowed(self, event) -> bool:
-        busy = self._transcription_controls_locked() or (self._validation_worker and self._validation_worker.isRunning())
-        return bool(not busy and self._drop_target_contains(event.position()) and self._dropped_media_paths(event))
-
     def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if self._drop_allowed(event):
-            event.acceptProposedAction(); return
+        if self._point_in_function_bar(event.position()) and event.mimeData().hasUrls():
+            paths = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+            if any(os.path.isfile(p) and Path(p).suffix.lower() in MEDIA_EXTENSIONS for p in paths):
+                event.acceptProposedAction(); return
         event.ignore()
 
     dragMoveEvent = dragEnterEvent
 
     def dropEvent(self, event) -> None:  # noqa: N802
-        if not self._drop_allowed(event):
+        if not self._point_in_function_bar(event.position()):
             event.ignore(); return
-        valid = self._dropped_media_paths(event)
-        if self._landing_open:
-            self._close_light_landing()
+        paths = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+        valid = [p for p in paths if os.path.isfile(p) and Path(p).suffix.lower() in MEDIA_EXTENSIONS]
+        if not valid:
+            event.ignore(); return
         self._accept_media_paths([valid[-1]], source="drop")
         event.acceptProposedAction()
 
@@ -631,6 +649,8 @@ class EchoLightWindow(EchoWindow):
             return
         if self._activity_view != "message":
             self._activity_return_view = self._activity_view
+        # This message replaces the completion message, so its OPEN FOLDER action is gone too.
+        self._completion_ready = False
         self._activity_message = message
         self._light_message = message
         if activate:
@@ -932,7 +952,7 @@ class EchoLightWindow(EchoWindow):
                 message_font.setKerning(True)
                 painter.setFont(message_font); painter.setPen(self.UBAR_PRIMARY_COLOR)
                 painter.drawText(body, Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignTop|Qt.TextFlag.TextWordWrap, self._activity_message)
-                if self._completion_ready:
+                if self._completion_ready and not self._terminate_confirmation_pending:
                     button = self._completion_button_rect(rect)
                     painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor(184,158,103,235))
                     painter.drawRoundedRect(button,5,5)
@@ -1125,7 +1145,8 @@ class EchoLightWindow(EchoWindow):
                 else:
                     self._dismiss_activity_message()
 
-            if self._completion_ready and self._activity_view == "message" and self._completion_button_rect(rect).contains(pos):
+            if (self._completion_ready and not self._terminate_confirmation_pending
+                    and self._activity_view == "message" and self._completion_button_rect(rect).contains(pos)):
                 self._open_history_location(self._light_output_dir)
                 event.accept(); return
 

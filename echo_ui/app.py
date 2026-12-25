@@ -33,7 +33,7 @@ from PyQt6.QtWidgets import QAbstractButton, QApplication, QFileDialog, QGraphic
 
 from .assets import asset
 from .shortcuts import FunctionIds, ShortcutIds, build_default_registry
-from .model_catalog import InstalledWhisperModel, discover_installed_whisper_models
+from .light_model import MODEL_REPO, find_local_model
 
 LOG = logging.getLogger("echo.gui")
 RENDER_LOG = logging.getLogger("echo.render")
@@ -69,7 +69,14 @@ class TranscriptionWorker(QThread):
         from dataclasses import replace
         started = time.monotonic()
         try:
+            # Imported before the main try block so a missing package reaches
+            # the failure handler instead of leaving CancelledError unbound.
             from .whisper_engine import CancelledError, TranscriptionEngine
+        except Exception as exc:
+            LOG.exception("CHECKPOINT ENGINE_IMPORT_FAILED source=%s", self.media_path)
+            self.failed.emit(f"The transcription engine could not start: {exc}")
+            return
+        try:
             LOG.info("CHECKPOINT ENGINE_REQUESTED source=%s output=%s", self.media_path, self.output_dir)
             self.status.emit("Starting engine")
             self._cancel_event = threading.Event()
@@ -727,7 +734,6 @@ class EchoWindow(QWidget):
         self._alt_mode = False
         self._os_selection_index: int | None = None
         self._last_escape_press = 0.0
-        self._current_process_cancel_handler = None
         self._wire_shortcut_functions()
 
         # Diagnostic-only state. This build intentionally preserves the OSBar
@@ -756,8 +762,6 @@ class EchoWindow(QWidget):
         handlers = {
             FunctionIds.OS_NAVIGATION_MODE: self._enter_alt_mode,
             FunctionIds.HOME: self._return_home,
-            FunctionIds.FORCE_EXIT_APP: self._force_exit_app,
-            FunctionIds.CANCEL_CURRENT_PROCESS: self._cancel_current_process,
             FunctionIds.RESET_WINDOW: self._reset_default_geometry,
             FunctionIds.OS_SELECT_PREVIOUS: lambda: self._move_os_selection(-1),
             FunctionIds.OS_SELECT_NEXT: lambda: self._move_os_selection(1),
@@ -765,10 +769,6 @@ class EchoWindow(QWidget):
         }
         for designation, handler in handlers.items():
             self._shortcut_registry.set_function_handler(designation, handler)
-
-    def set_current_process_cancel_handler(self, handler) -> None:
-        """Future process-owning features can register one current cancel hook."""
-        self._current_process_cancel_handler = handler
 
     def _os_buttons(self) -> tuple[WindowButton, WindowButton, WindowButton]:
         return (self.min_btn, self.max_btn, self.close_btn)
@@ -807,37 +807,9 @@ class EchoWindow(QWidget):
         self._clear_os_selection()
         self._close_landing()
 
-    def _cancel_current_process(self) -> None:
-        LOG.info("Shortcut: cancel current process and return home")
-        handler = self._current_process_cancel_handler
-        self._current_process_cancel_handler = None
-        if handler is not None:
-            try:
-                handler()
-            except Exception:
-                LOG.exception("Current process cancel handler failed")
-        self._return_home()
-
-    def _force_exit_app(self) -> None:
-        LOG.critical("Shortcut: rapid double-Esc force exit")
-        root = logging.getLogger()
-        for handler in root.handlers:
-            try:
-                handler.flush()
-            except Exception:
-                pass
-        os._exit(0)
-
     def _handle_escape_press(self, alt_active: bool) -> None:
-        now = time.monotonic()
-        if (now - self._last_escape_press) <= self.ESC_DOUBLE_TAP_SECONDS:
-            self._last_escape_press = 0.0
-            self._shortcut_registry.invoke_shortcut(ShortcutIds.ESC_DOUBLE)
-            return
-        self._last_escape_press = now
-        self._shortcut_registry.invoke_shortcut(
-            ShortcutIds.ALT_ESC if alt_active else ShortcutIds.ESC
-        )
+        """ESC is not a registry shortcut. Echo Light handles it in EchoLightWindow."""
+        return
 
     @staticmethod
     def _number_shortcut_for_key(key: int) -> str | None:
@@ -1578,24 +1550,14 @@ class EchoWindow(QWidget):
         except Exception as exc:
             self._transcribe_status="Save To is unavailable"; LOG.exception("START_BLOCKED invalid destination=%s",out); self.update(); return
 
-        installed = self._refresh_installed_models()
-        selected = next((m for m in installed if m.key == self._transcribe_model_key), None)
-        if selected is None:
-            self._transcribe_status="Select an installed model"
-            LOG.warning("START_BLOCKED no installed model selected installed=%s", [m.model_id for m in installed])
+        # Echo Light uses one fixed speech model, installed by install_windows.bat.
+        model_dir = find_local_model()
+        if model_dir is None:
+            self._transcribe_status="Speech model is not installed"
+            LOG.warning("START_BLOCKED speech model missing repo=%s", MODEL_REPO)
             self.update(); return
         language=None
-        if self._transcribe_language and self._transcribe_language != "Auto-detect":
-            for label, code in self._supported_transcription_languages(selected):
-                if label == self._transcribe_language:
-                    language=code; break
-            if language is None:
-                self._transcribe_status="Select a language supported by this model"
-                LOG.warning("START_BLOCKED invalid language model=%s selection=%s", selected.model_id, self._transcribe_language)
-                self.update(); return
-        elif not selected.multilingual:
-            language="en"
-        model_name=selected.engine_value
+        model_name=str(model_dir)
         formats=tuple(k for k,v in self._transcribe_formats.items() if v) or ("TXT","SRT","VTT")
         LOG.info("CHECKPOINT CONFIG_VALIDATED source=%s output=%s model=%s language=%s formats=%s",media,out,model_name,language or "auto",formats)
         self._transcribe_percent=0.0; self._transcribe_elapsed=0.0; self._transcribe_status="Starting engine"
@@ -1905,81 +1867,6 @@ class EchoWindow(QWidget):
             self._paint_outline_sections(painter)
         painter.restore()
 
-    def _refresh_installed_models(self) -> list[InstalledWhisperModel]:
-        models = discover_installed_whisper_models()
-        selected = next((m for m in models if m.key == self._transcribe_model_key), None)
-        if self._transcribe_model_key is not None and selected is None:
-            LOG.info("MODEL_SELECTION_INVALIDATED removed_key=%s", self._transcribe_model_key)
-            self._transcribe_model_key = None
-            self._transcribe_model = None
-            self._transcribe_language = None
-        LOG.info("INSTALLED_MODELS count=%d models=%s", len(models), [m.model_id for m in models])
-        return models
-
-    def _selected_installed_model(self) -> InstalledWhisperModel | None:
-        return next((m for m in self._refresh_installed_models() if m.key == self._transcribe_model_key), None)
-
-    def _supported_transcription_languages(self, model: InstalledWhisperModel | None = None) -> list[tuple[str, str | None]]:
-        """Return only languages supported by the selected installed model."""
-        if model is None:
-            model = self._selected_installed_model()
-        if model is None:
-            return []
-        if not model.multilingual:
-            return [("English", "en")]
-        items: list[tuple[str, str | None]] = [("Auto-detect", None)]
-        try:
-            from faster_whisper.tokenizer import LANGUAGES
-            for code, name in sorted(LANGUAGES.items(), key=lambda item: item[1].casefold()):
-                items.append((name.title(), code))
-        except Exception:
-            LOG.exception("LANGUAGE_DISCOVERY_FAILED model=%s", model.model_id)
-            return [("Auto-detect", None)]
-        return items
-
-    def _show_language_menu(self, box: QRectF) -> None:
-        model = self._selected_installed_model()
-        choices = self._supported_transcription_languages(model)
-        if not choices:
-            self._transcribe_status = "Select an installed model first"
-            self.update(self._tset_rects()["settings"].toAlignedRect())
-            return
-        menu = QMenu(self)
-        actions = {}
-        for label, code in choices:
-            action = menu.addAction(label)
-            actions[action] = (label, code)
-        pos = self.mapToGlobal(QPoint(int(box.left()), int(box.bottom())))
-        chosen = menu.exec(pos)
-        if chosen in actions:
-            label, code = actions[chosen]
-            self._transcribe_language = "Auto-detect" if code is None else label
-            LOG.info("LANGUAGE_SELECTED model=%s language=%s code=%s", model.model_id if model else None, self._transcribe_language, code)
-            self.update(self._tset_rects()["settings"].toAlignedRect())
-
-    def _show_model_menu(self, box: QRectF) -> None:
-        choices = self._refresh_installed_models()
-        if not choices:
-            self._transcribe_status = "No installed Whisper models found"
-            LOG.warning("MODEL_MENU_EMPTY")
-            self.update(self._tset_rects()["settings"].toAlignedRect())
-            return
-        menu = QMenu(self)
-        actions = {menu.addAction(model.label): model for model in choices}
-        pos = self.mapToGlobal(QPoint(int(box.left()), int(box.bottom())))
-        chosen = menu.exec(pos)
-        if chosen in actions:
-            model = actions[chosen]
-            changed = model.key != self._transcribe_model_key
-            self._transcribe_model_key = model.key
-            self._transcribe_model = model.label
-            if changed:
-                # Model is upstream of Language. Never carry a stale language
-                # choice across a capability change.
-                self._transcribe_language = None
-            LOG.info("MODEL_SELECTED id=%s path=%s multilingual=%s", model.model_id, model.local_path, model.multilingual)
-            self.update(self._tset_rects()["settings"].toAlignedRect())
-
     def _handle_tpage_click(self, point: QPointF) -> bool:
         """Route Tabs 4 navigation while preserving the landing drag guard."""
         if not self._landing_open or self._landing_progress < 0.999:
@@ -2022,18 +1909,6 @@ class EchoWindow(QWidget):
                 # Cancel remains active above; configuration/source/destination do not.
                 if settings.contains(point):
                     return True
-            # tSet 2 dropdown hit areas. No defaults are selected. For this
-            # functional pass, clicking cycles the available values; a popup
-            # menu treatment can be refined later without changing geometry.
-            y0 = settings.top() + 36
-            lang_box = QRectF(settings.left()+116, y0, settings.width()-132, 25)
-            model_box = QRectF(settings.left()+116, y0+33, settings.width()-132, 25)
-            if lang_box.contains(point):
-                self._show_language_menu(lang_box)
-                return True
-            if model_box.contains(point):
-                self._show_model_menu(model_box)
-                return True
             # Output-format checkboxes share the painted row geometry.
             y = settings.top() + 36 + 33 + 34
             x = settings.left() + 116

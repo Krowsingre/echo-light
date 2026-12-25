@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PyQt6.QtCore import QDir, QModelIndex, QPointF, QSortFilterProxyModel, Qt, QUrl, pyqtSignal
+from PyQt6.QtCore import QDir, QModelIndex, QPointF, QSortFilterProxyModel, QStandardPaths, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QFileSystemModel, QPainter, QPen
 from PyQt6.QtWidgets import (
     QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QLabel,
@@ -15,6 +15,12 @@ MEDIA_EXTENSIONS = {
     ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma",
     ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".mpeg", ".mpg", ".ts",
 }
+
+
+def documents_dir() -> Path:
+    """The Documents folder Explorer shows. Follows OneDrive and other redirection."""
+    found = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    return Path(found) if found else Path.home() / "Documents"
 
 
 class MediaProxy(QSortFilterProxyModel):
@@ -141,7 +147,7 @@ class EchoLightFileBrowser(QFrame):
 
     def _populate_sidebar(self) -> None:
         home = Path.home()
-        entries = [("HOME", home), ("DESKTOP", home / "Desktop"), ("DOCUMENTS", home / "Documents"),
+        entries = [("HOME", home), ("DESKTOP", home / "Desktop"), ("DOCUMENTS", documents_dir()),
                    ("DOWNLOADS", home / "Downloads"), ("MUSIC", home / "Music"), ("PICTURES", home / "Pictures"),
                    ("VIDEOS", home / "Videos")]
         for label, p in entries:

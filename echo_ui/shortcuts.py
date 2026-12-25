@@ -8,9 +8,6 @@ ShortcutHandler = Callable[[], None]
 
 class ShortcutIds:
     ALT_MODE = "SHORTCUT_ALT_MODE"
-    ESC = "SHORTCUT_ESC"
-    ESC_DOUBLE = "SHORTCUT_ESC_DOUBLE"
-    ALT_ESC = "SHORTCUT_ALT_ESC"
     ALT_BACKSPACE = "SHORTCUT_ALT_BACKSPACE"
     ALT_LEFT = "SHORTCUT_ALT_LEFT"
     ALT_RIGHT = "SHORTCUT_ALT_RIGHT"
@@ -35,8 +32,6 @@ class ShortcutIds:
 class FunctionIds:
     OS_NAVIGATION_MODE = "FUNC_OS_NAVIGATION_MODE"
     HOME = "FUNC_HOME"
-    FORCE_EXIT_APP = "FUNC_FORCE_EXIT_APP"
-    CANCEL_CURRENT_PROCESS = "FUNC_CANCEL_CURRENT_PROCESS"
     RESET_WINDOW = "FUNC_RESET_WINDOW"
     OS_SELECT_PREVIOUS = "FUNC_OS_SELECT_PREVIOUS"
     OS_SELECT_NEXT = "FUNC_OS_SELECT_NEXT"
@@ -164,8 +159,6 @@ def build_default_registry() -> ShortcutRegistry:
     locked_functions = (
         (FunctionIds.OS_NAVIGATION_MODE, "OS navigation mode"),
         (FunctionIds.HOME, "Return home"),
-        (FunctionIds.FORCE_EXIT_APP, "Force quit Echo"),
-        (FunctionIds.CANCEL_CURRENT_PROCESS, "Cancel current process and return home"),
         (FunctionIds.RESET_WINDOW, "Reset window geometry"),
         (FunctionIds.OS_SELECT_PREVIOUS, "Select previous OS control"),
         (FunctionIds.OS_SELECT_NEXT, "Select next OS control"),
@@ -176,9 +169,6 @@ def build_default_registry() -> ShortcutRegistry:
 
     locked_shortcuts = (
         (ShortcutIds.ALT_MODE, "Hold Alt", FunctionIds.OS_NAVIGATION_MODE),
-        (ShortcutIds.ESC, "Esc", FunctionIds.HOME),
-        (ShortcutIds.ESC_DOUBLE, "Esc, Esc", FunctionIds.FORCE_EXIT_APP),
-        (ShortcutIds.ALT_ESC, "Alt+Esc", FunctionIds.CANCEL_CURRENT_PROCESS),
         (ShortcutIds.ALT_BACKSPACE, "Alt+Backspace", FunctionIds.RESET_WINDOW),
         (ShortcutIds.ALT_LEFT, "Alt+Left", FunctionIds.OS_SELECT_PREVIOUS),
         (ShortcutIds.ALT_RIGHT, "Alt+Right", FunctionIds.OS_SELECT_NEXT),
