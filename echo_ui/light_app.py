@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import QApplication, QDialogButtonBox
 from .app import EchoWindow, TranscriptionWorker, GlassPanelSurface
 from . import APP_VERSION
 from .assets import asset
-from .light_file_browser import EchoLightFileBrowser
+from .light_file_browser import EchoLightFileBrowser, documents_dir
 from .light_model import MODEL_REPO, find_local_model
 
 LOG = logging.getLogger("echo.light")
@@ -110,8 +110,14 @@ class EchoLightWindow(EchoWindow):
         self._esc_last = 0.0
         self._pending_close = False
         self._discard_on_finish = False
-        self._history_root = Path.home() / "Documents" / "Echo Light"
-        self._history_root.mkdir(parents=True, exist_ok=True)
+        self._history_root = documents_dir() / "Echo Light"
+        self._storage_error = ""
+        try:
+            self._history_root.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # Launch must not stop here: show a message once the window is ready.
+            LOG.exception("HISTORY_ROOT_CREATE_FAILED path=%s", self._history_root)
+            self._storage_error = "Echo Light cannot save to your Documents folder. Check that it is available, then restart Echo Light."
         self._refresh_light_history()
         # Activity Bar uses the exact Function Bar glass material. The renderer is stateless,
         # so sharing it preserves identical compositing without applying opacity to text/controls.
@@ -133,6 +139,8 @@ class EchoLightWindow(EchoWindow):
             ),
         )
         LOG.info("ECHO_LIGHT initialized version=%s output_root=%s", APP_VERSION, self._history_root)
+        if self._storage_error:
+            self._add_activity_message(self._storage_error, activate=True)
 
     def _light_scale(self) -> float:
         return max(1.0, min(1.32, min(self.width()/self.INITIAL_W, self.height()/self.INITIAL_H)))

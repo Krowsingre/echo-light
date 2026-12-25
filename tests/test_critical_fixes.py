@@ -106,7 +106,8 @@ class Env:
 
     def _make_window(self):
         if REAL_QT:
-            with patch.object(Path, "home", return_value=self.home):
+            with patch.object(Path, "home", return_value=self.home), \
+                    patch.object(la, "documents_dir", lambda: self.home / "Documents", create=True):
                 return la.EchoLightWindow()
         w = object.__new__(la.EchoLightWindow)
         w.__dict__.update(

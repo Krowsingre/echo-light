@@ -8,6 +8,8 @@ Covers:
       painted or clickable together.
   H3  The engine is always handed a local model folder, never the name "small" (which
       downloads silently). A missing model shows a plain message and starts nothing.
+  H5  Transcripts are saved to the Documents folder Windows reports (OneDrive-aware), and a
+      folder that cannot be created shows a message instead of stopping launch.
   H4  When the engine cannot start (a missing package) or the worker ends without a
       result, the job shows "Transcription failed" and the app returns to a usable state.
 
@@ -69,7 +71,8 @@ class Env:
         self.tmp = Path(tempfile.mkdtemp(prefix="echo_light_high_"))
         self.home = self.tmp / "home"
         self.home.mkdir()
-        with patch.object(Path, "home", return_value=self.home):
+        with patch.object(Path, "home", return_value=self.home), \
+                patch.object(la, "documents_dir", lambda: self.home / "Documents", create=True):
             self.window = la.EchoLightWindow()
         self.window.resize(la.EchoLightWindow.INITIAL_W, la.EchoLightWindow.INITIAL_H)
         TimerRecorder.calls = []
@@ -536,3 +539,69 @@ def test_h4_user_cancel_is_still_a_cancel_not_a_failure():
         assert "failed" not in w._activity_message.lower()
     finally:
         env.close()
+
+
+# ---------------------------------------------------------------- H5: the real Documents folder
+
+def make_redirected_documents(tmp: Path):
+    """A home folder plus a separate 'OneDrive' Documents folder, as on a backed-up PC."""
+    home = tmp / "home"
+    (home / "Documents").mkdir(parents=True)
+    redirected = tmp / "OneDrive" / "Documents"
+    redirected.mkdir(parents=True)
+    return home, redirected
+
+
+def build_window(home: Path, reported: str):
+    from PyQt6.QtCore import QStandardPaths
+    with patch.object(Path, "home", return_value=home), \
+            patch.object(QStandardPaths, "writableLocation", return_value=reported):
+        return la.EchoLightWindow()
+
+
+def test_h5_transcripts_go_to_the_documents_folder_windows_reports(tmp_path):
+    home, redirected = make_redirected_documents(tmp_path)
+    window = build_window(home, str(redirected))
+    try:
+        assert Path(window._history_root) == redirected / "Echo Light"
+        assert (redirected / "Echo Light").is_dir()
+        assert not (home / "Documents" / "Echo Light").exists()
+    finally:
+        window.deleteLater()
+
+
+def test_h5_falls_back_to_home_documents_when_windows_reports_nothing(tmp_path):
+    home, _redirected = make_redirected_documents(tmp_path)
+    window = build_window(home, "")
+    try:
+        assert Path(window._history_root) == home / "Documents" / "Echo Light"
+    finally:
+        window.deleteLater()
+
+
+def test_h5_unusable_documents_folder_shows_a_message_and_launch_continues(tmp_path):
+    home, _redirected = make_redirected_documents(tmp_path)
+    blocker = tmp_path / "not_a_folder.txt"
+    blocker.write_text("x", encoding="utf-8")  # a file where the folder should be
+    window = build_window(home, str(blocker))
+    try:
+        assert window._activity_view == "message"
+        assert "DOCUMENTS" in window._activity_message
+        assert window._recent_sessions == []
+    finally:
+        window.deleteLater()
+
+
+def test_h5_file_browser_documents_shortcut_follows_the_real_folder(tmp_path):
+    from PyQt6.QtCore import QStandardPaths
+    import echo_ui.light_file_browser as lfb
+    home, redirected = make_redirected_documents(tmp_path)
+    with patch.object(Path, "home", return_value=home), \
+            patch.object(QStandardPaths, "writableLocation", return_value=str(redirected)):
+        browser = lfb.EchoLightFileBrowser()
+    try:
+        targets = {browser.sidebar.item(i).text(): browser.sidebar.item(i).data(Qt.ItemDataRole.UserRole)
+                   for i in range(browser.sidebar.count())}
+        assert Path(targets["DOCUMENTS"]) == redirected
+    finally:
+        browser.deleteLater()
