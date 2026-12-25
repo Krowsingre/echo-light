@@ -315,6 +315,7 @@ class EchoLightWindow(EchoWindow):
         if self._validation_cancel_requested:
             return
         LOG.warning("LIGHT_MEDIA_EJECTED path=%s reason=%s", path, message)
+        self._clear_termination_confirmation()
         self._selected_media_paths = []
         self._light_source = ""
         self._light_state = "message"
@@ -381,6 +382,7 @@ class EchoLightWindow(EchoWindow):
         if self._discard_on_finish:
             self._delete_session_folder(output_dir)
             return
+        self._clear_termination_confirmation()
         self._light_progress = 100.0
         self._light_state = "message"
         self._completion_ready = True
@@ -398,6 +400,7 @@ class EchoLightWindow(EchoWindow):
         if self._cancel_requested:
             LOG.info("LIGHT_FAST_CANCEL_WORKER_EXIT_SUPPRESSED %s", error)
             return
+        self._clear_termination_confirmation()
         self._completion_ready = False
         self._mic_button.setActiveRed(False)
         self._light_state = "message"
@@ -483,6 +486,15 @@ class EchoLightWindow(EchoWindow):
         self.setFocus(Qt.FocusReason.OtherFocusReason)
         LOG.info("LIGHT_TERMINATE_CONFIRMATION_REQUESTED kind=%s active=%s", kind, active)
         self.update()
+
+    def _clear_termination_confirmation(self) -> None:
+        """Drop a pending prompt whose job has just ended; there is nothing left to confirm."""
+        if not self._terminate_confirmation_pending:
+            return
+        LOG.info("LIGHT_TERMINATE_CONFIRMATION_CLEARED kind=%s", self._termination_confirmation_kind)
+        self._terminate_confirmation_pending = False
+        self._termination_confirmation_kind = None
+        self._terminate_button_pressed = False
 
     def _confirm_termination(self) -> None:
         if not self._terminate_confirmation_pending:
@@ -611,6 +623,8 @@ class EchoLightWindow(EchoWindow):
             return
         if self._activity_view != "message":
             self._activity_return_view = self._activity_view
+        # This message replaces the completion message, so its OPEN FOLDER action is gone too.
+        self._completion_ready = False
         self._activity_message = message
         self._light_message = message
         if activate:
@@ -912,7 +926,7 @@ class EchoLightWindow(EchoWindow):
                 message_font.setKerning(True)
                 painter.setFont(message_font); painter.setPen(self.UBAR_PRIMARY_COLOR)
                 painter.drawText(body, Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignTop|Qt.TextFlag.TextWordWrap, self._activity_message)
-                if self._completion_ready:
+                if self._completion_ready and not self._terminate_confirmation_pending:
                     button = self._completion_button_rect(rect)
                     painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor(184,158,103,235))
                     painter.drawRoundedRect(button,5,5)
@@ -1105,7 +1119,8 @@ class EchoLightWindow(EchoWindow):
                 else:
                     self._dismiss_activity_message()
 
-            if self._completion_ready and self._activity_view == "message" and self._completion_button_rect(rect).contains(pos):
+            if (self._completion_ready and not self._terminate_confirmation_pending
+                    and self._activity_view == "message" and self._completion_button_rect(rect).contains(pos)):
                 self._open_history_location(self._light_output_dir)
                 event.accept(); return
 
