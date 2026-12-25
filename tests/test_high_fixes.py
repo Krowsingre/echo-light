@@ -6,6 +6,8 @@ Covers:
   H2  A new message replaces the completion state, and a confirmation prompt never
       outlives the job it was asking about. OPEN FOLDER and CONFIRM CLOSE are never
       painted or clickable together.
+  H3  The engine is always handed a local model folder, never the name "small" (which
+      downloads silently). A missing model shows a plain message and starts nothing.
 
 Needs real PyQt6 (offscreen). Run with pytest from the app folder:
     python -m pytest tests/test_high_fixes.py
@@ -18,6 +20,8 @@ import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 ROOT = Path(os.environ.get("ECHO_LIGHT_ROOT", Path(__file__).resolve().parents[1])).resolve()
 sys.path.insert(0, str(ROOT))
@@ -318,3 +322,135 @@ def test_h2_completion_button_is_not_painted_while_confirmation_is_pending():
         w.grab()                                # renders the window through paintEvent
         assert not painted, "the completion button was painted together with the confirmation button"
     _run(body)
+
+
+# ---------------------------------------------------------------- H3 tests
+MODEL_REPO_DIR = "models--Systran--faster-whisper-small"
+
+
+def import_light_model():
+    import echo_ui.light_model as lm
+    return lm
+
+
+def make_cached_model(cache_dir: Path, *, files=("model.bin", "config.json", "tokenizer.json"),
+                      commit: str = "abc123") -> Path:
+    """Build the on-disk layout huggingface_hub uses for a downloaded model."""
+    repo = cache_dir / MODEL_REPO_DIR
+    snapshot = repo / "snapshots" / commit
+    snapshot.mkdir(parents=True)
+    (repo / "refs").mkdir()
+    (repo / "refs" / "main").write_text(commit, encoding="utf-8")
+    for name in files:
+        (snapshot / name).write_bytes(b"x")
+    return snapshot
+
+
+def test_h3_missing_model_shows_plain_message_and_starts_nothing():
+    def body(env: Env):
+        mp3 = env.make_file("talk.mp3")
+        with patch.object(la, "find_local_model", return_value=None), \
+                patch.object(la, "TranscriptionWorker") as worker_cls:
+            env.window._start_fast_transcription(mp3)
+        w = env.window
+        worker_cls.assert_not_called()
+        assert w._light_state == "message"
+        assert "NOT INSTALLED" in w._activity_message and "INSTALL_WINDOWS.BAT" in w._activity_message
+        assert list(w._history_root.iterdir()) == [], "no empty session folder may be left behind"
+    _run(body)
+
+
+def test_h3_engine_gets_the_local_model_folder_not_a_model_name():
+    def body(env: Env):
+        mp3 = env.make_file("talk.mp3")
+        model_dir = make_cached_model(env.tmp / "hub")
+        with patch.object(la, "find_local_model", return_value=model_dir), \
+                patch.object(la, "TranscriptionWorker") as worker_cls:
+            env.window._start_fast_transcription(mp3)
+        worker_cls.assert_called_once()
+        assert worker_cls.call_args.kwargs["model_name"] == str(model_dir)
+        assert worker_cls.call_args.kwargs["model_name"] != "small"
+        worker_cls.return_value.start.assert_called_once()
+        assert env.window._light_state == "fast"
+    _run(body)
+
+
+def test_h3_find_local_model_returns_complete_cached_model():
+    def body(env: Env):
+        import echo_ui.light_model as lm
+        snapshot = make_cached_model(env.tmp / "hub")
+        assert lm.find_local_model(cache_dir=env.tmp / "hub") == snapshot.resolve()
+    _run(body)
+
+
+def test_h3_find_local_model_accepts_cache_that_has_the_hub_file_listing():
+    """Regression: huggingface_hub 1.x stores the repo's full file list next to a download and
+    judges completeness against it. README.md and .gitattributes are never downloaded, so the
+    lookup must apply the same file filter as the download or a complete model looks missing."""
+    def body(env: Env):
+        import json
+        import echo_ui.light_model as lm
+        cache = env.tmp / "hub"
+        snapshot = make_cached_model(cache, files=("model.bin", "config.json", "tokenizer.json", "vocabulary.txt"))
+        trees = cache / MODEL_REPO_DIR / "trees"
+        trees.mkdir()
+        listing = {name: {"size": 1, "blob_id": "0" * 40} for name in
+                   (".gitattributes", "README.md", "config.json", "model.bin", "tokenizer.json", "vocabulary.txt")}
+        (trees / "abc123.json").write_text(json.dumps({"format_version": 1, "files": listing}), encoding="utf-8")
+        assert lm.find_local_model(cache_dir=cache) == snapshot.resolve()
+    _run(body)
+
+
+def test_h3_find_local_model_rejects_model_without_tokenizer():
+    def body(env: Env):
+        import echo_ui.light_model as lm
+        make_cached_model(env.tmp / "hub", files=("model.bin", "config.json"))
+        # Without tokenizer.json faster-whisper would fetch one from the Hub.
+        assert lm.find_local_model(cache_dir=env.tmp / "hub") is None
+    _run(body)
+
+
+def test_h3_find_local_model_returns_none_for_empty_cache():
+    def body(env: Env):
+        import echo_ui.light_model as lm
+        (env.tmp / "empty").mkdir()
+        assert lm.find_local_model(cache_dir=env.tmp / "empty") is None
+    _run(body)
+
+
+def test_h3_installer_downloads_the_model_after_the_packages():
+    text = (ROOT / "install_windows.bat").read_text(encoding="utf-8")
+    assert "echo_ui.light_model" in text, "install_windows.bat must download the speech model"
+    assert text.index("pip install -r requirements.txt") < text.index("echo_ui.light_model")
+
+
+def test_h3_installer_downloads_into_empty_cache_and_model_loads_without_network():
+    cache = os.environ.get("ECHO_TEST_MODEL_CACHE")
+    if not cache:
+        pytest.skip("set ECHO_TEST_MODEL_CACHE to run the real download test")
+    import subprocess
+    repo = "Systran/faster-whisper-tiny.en"  # smallest model, ~78 MB; production uses Small
+    os.makedirs(cache, exist_ok=True)
+    # A fresh empty folder every run, so the download path is always exercised.
+    with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as empty_cache:
+        assert import_light_model().find_local_model(repo, cache_dir=empty_cache) is None
+        result = subprocess.run(
+            [sys.executable, "-m", "echo_ui.light_model", "--repo", repo, "--cache-dir", empty_cache],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=900,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "installed" in result.stdout
+        folder = import_light_model().find_local_model(repo, cache_dir=empty_cache)
+        assert folder is not None, "a model the installer just downloaded must be found as installed"
+        # Run the installer again: it must recognise the model and not download twice.
+        again = subprocess.run(
+            [sys.executable, "-m", "echo_ui.light_model", "--repo", repo, "--cache-dir", empty_cache],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=300,
+        )
+        assert again.returncode == 0 and "already installed" in again.stdout, again.stdout + again.stderr
+        # Load straight from the folder with the Hub made unreachable: what a transcription
+        # does with the network off.
+        import huggingface_hub
+        from faster_whisper import WhisperModel
+        with patch.object(huggingface_hub, "snapshot_download", side_effect=AssertionError("network used")):
+            WhisperModel(str(folder), device="cpu", compute_type="int8")

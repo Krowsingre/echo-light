@@ -14,10 +14,22 @@ python -m pip install -r requirements.txt
 if errorlevel 1 goto :fail
 
 echo.
+echo [Echo Light] Downloading the Whisper Small speech model (about 480 MB, one time)...
+python -m echo_ui.light_model
+if errorlevel 1 goto :fail_model
+
+echo.
 echo [Echo Light] Installation complete.
 echo Run run_echo_light.bat to launch Echo Light.
 pause
 exit /b 0
+
+:fail_model
+echo.
+echo [Echo Light] The Python packages are installed, but the speech model could not be downloaded.
+echo Check your internet connection, then run install_windows.bat again.
+pause
+exit /b 1
 
 :fail
 echo.

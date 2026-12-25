@@ -16,6 +16,7 @@ from .app import EchoWindow, TranscriptionWorker, GlassPanelSurface
 from . import APP_VERSION
 from .assets import asset
 from .light_file_browser import EchoLightFileBrowser
+from .light_model import MODEL_REPO, find_local_model
 
 LOG = logging.getLogger("echo.light")
 
@@ -330,6 +331,19 @@ class EchoLightWindow(EchoWindow):
         self._start_fast_transcription(path)
 
     def _start_fast_transcription(self, media: str) -> None:
+        # Echo Light never lets the engine resolve a model name (that downloads in the
+        # background and looks like a hang). The installer fetches the model once; if it
+        # is not there, say so plainly instead of starting a job that cannot run.
+        model_dir = find_local_model()
+        if model_dir is None:
+            LOG.error("LIGHT_MODEL_MISSING repo=%s", MODEL_REPO)
+            self._light_state = "message"
+            self._add_activity_message(
+                "The Whisper Small speech model is not installed. Run install_windows.bat to download it, then try again.",
+                activate=True,
+            )
+            self.update()
+            return
         try:
             out = self._new_fast_output_dir(media)
         except Exception as exc:
@@ -352,7 +366,7 @@ class EchoLightWindow(EchoWindow):
         self._cancel_requested = False
         self._transcribe_status = "Starting engine"
         # Echo Light Fast is fixed to the proven Small/Auto-Fast profile.
-        worker = TranscriptionWorker(media, out, ("TXT", "SRT", "VTT"), language=None, model_name="small", parent=self)
+        worker = TranscriptionWorker(media, out, ("TXT", "SRT", "VTT"), language=None, model_name=str(model_dir), parent=self)
         self._transcribe_worker = worker
         worker.progress.connect(self._light_worker_progress)
         worker.status.connect(self._light_worker_status)
