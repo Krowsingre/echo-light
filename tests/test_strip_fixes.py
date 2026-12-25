@@ -3,6 +3,9 @@
   S1  The full Echo Transcriber launchers are gone; Light has its own self-test.
   S2  The parked Windows Explorer host files are gone and nothing imports them.
   S3  The full-app model picker is gone and nothing references it.
+  S5  The shortcut registry holds only keys Echo Light uses; each one does something.
+  S7  The package root holds only Light's own files, with a manifest of its 12 assets.
+  S8  The README describes Echo Light as it works now.
 
 Run from the app folder:  python -m pytest tests/test_strip_fixes.py
 """
@@ -100,3 +103,135 @@ def test_s3_app_module_still_imports_without_the_picker():
     assert not hasattr(app_mod, "discover_installed_whisper_models")
     assert not hasattr(app_mod.EchoWindow, "_show_model_menu")
     assert not hasattr(app_mod.EchoWindow, "_refresh_installed_models")
+
+
+# ---------------------------------------------------------------- S5
+
+def test_s5_registry_has_no_escape_shortcuts_or_force_quit_functions():
+    from echo_ui.shortcuts import FunctionIds, ShortcutIds, build_default_registry
+    registry = build_default_registry()
+    for name in ("ESC", "ESC_DOUBLE", "ALT_ESC"):
+        assert not hasattr(ShortcutIds, name)
+    for name in ("FORCE_EXIT_APP", "CANCEL_CURRENT_PROCESS"):
+        assert not hasattr(FunctionIds, name)
+    assert not any("ESC" in designation for designation in registry.shortcuts)
+
+
+def test_s5_alt_navigation_shortcuts_are_kept():
+    from echo_ui.shortcuts import ShortcutIds, build_default_registry
+    registry = build_default_registry()
+    for name in ("ALT_MODE", "ALT_BACKSPACE", "ALT_LEFT", "ALT_RIGHT", "ALT_ENTER"):
+        assert registry.shortcuts[getattr(ShortcutIds, name)].active
+
+
+def test_s5_every_active_shortcut_has_a_working_handler_in_light(tmp_path):
+    from unittest.mock import patch
+    from PyQt6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    import echo_ui.light_app as la
+    home = tmp_path / "home"
+    (home / "Documents").mkdir(parents=True)
+    with patch.object(Path, "home", return_value=home), \
+            patch.object(la, "documents_dir", lambda: home / "Documents", create=True):
+        window = la.EchoLightWindow()
+    try:
+        registry = window.shortcut_registry
+        active = [s for s in registry.shortcuts.values() if s.active]
+        assert active, "no active shortcuts"
+        for spec in active:
+            assert registry.functions[spec.function_designation].handler is not None, spec.designation
+    finally:
+        window.deleteLater()
+
+
+def test_s5_removed_force_exit_and_cancel_handlers_are_gone_from_the_shell():
+    import echo_ui.app as app_mod
+    for name in ("_force_exit_app", "_cancel_current_process", "set_current_process_cancel_handler"):
+        assert not hasattr(app_mod.EchoWindow, name)
+
+
+# ---------------------------------------------------------------- S7
+
+KEPT_ASSETS = {
+    "app_icon.png", "background_square.png", "brand_top_left.png", "landing_workspace_reference.png",
+    "window_close.png", "window_close_hover.png", "window_maximize.png", "window_maximize_hover.png",
+    "window_minimize.png", "window_minimize_hover.png", "window_restore.png", "window_restore_hover.png",
+}
+
+
+@pytest.mark.parametrize("name", ["shell_preview.png", "fbar_reference_preview.png", "UPDATE_26_BUTTON_STATES.png",
+                                  "DIAGNOSTIC_INSTRUCTIONS.txt", "APPROVED_BACKGROUND.sha256",
+                                  "LANDING_REFERENCE_SPEC.txt"])
+def test_s7_non_shipping_file_is_not_in_the_package_root(name):
+    assert not (ROOT / name).exists()
+
+
+def test_s7_landing_spec_is_kept_under_docs():
+    assert (ROOT / "docs" / "LANDING_REFERENCE_SPEC.txt").is_file()
+
+
+def test_s7_package_root_holds_only_lights_own_files():
+    allowed = {"CHANGELOG.md", "LOCKED_VISUAL_ASSETS.sha256", "README.md", "VERSION.txt", "assets", "docs",
+               "echo_ui", "install_windows.bat", "logs", "main_light.py", "requirements.txt",
+               "run_echo_light.bat", "self_test_echo_light.bat", "tests"}
+    present = {p.name for p in ROOT.iterdir() if not p.name.startswith(".") and p.name != "__pycache__"}
+    assert present <= allowed, sorted(present - allowed)
+
+
+def test_s7_manifest_lists_exactly_the_twelve_kept_assets_and_they_match():
+    import hashlib
+    lines = [l for l in (ROOT / "LOCKED_VISUAL_ASSETS.sha256").read_text(encoding="utf-8").splitlines() if l.strip()]
+    listed = {}
+    for line in lines:
+        digest, rel = line.split(None, 1)
+        listed[Path(rel.strip()).name] = (digest, ROOT / rel.strip())
+    assert set(listed) == KEPT_ASSETS
+    for name, (digest, path) in listed.items():
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, name
+
+
+def test_s7_self_test_detects_a_changed_asset(tmp_path):
+    import echo_ui.light_selftest as st
+    copy = tmp_path / "pkg"
+    shutil.copytree(ROOT / "assets", copy / "assets")
+    shutil.copy(ROOT / "LOCKED_VISUAL_ASSETS.sha256", copy)
+    assert st.check_manifest(copy) == []
+    data = bytearray((copy / "assets" / "app_icon.png").read_bytes())
+    data[-1] ^= 0xFF
+    (copy / "assets" / "app_icon.png").write_bytes(bytes(data))
+    assert any("app_icon.png" in f for f in st.check_manifest(copy))
+
+
+# ---------------------------------------------------------------- S8
+
+def readme() -> str:
+    return (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_s8_readme_describes_the_installer_download_and_self_test():
+    text = readme()
+    assert "downloads the Whisper Small speech model" in text
+    assert "self_test_echo_light.bat" in text
+    assert "install_windows.bat" in text
+
+
+def test_s8_readme_no_longer_says_the_first_transcription_downloads_the_model():
+    assert "first transcription downloads" not in readme().lower()
+
+
+def test_s8_readme_mentions_no_full_app_features():
+    text = readme().lower()
+    for word in ("echo transcriber", "run_windows", "main.py", "live transcription", "recent sessions",
+                 "model picker", "select model"):
+        assert word not in text, word
+
+
+def test_s8_readme_names_the_real_documents_location_and_logs():
+    text = readme()
+    assert "Documents" in text and "OneDrive" in text
+    assert "`logs`" in text
+
+
+def test_s8_changelog_records_the_unreleased_changes():
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "## Unreleased" in text

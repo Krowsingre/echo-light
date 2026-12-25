@@ -1,0 +1,11 @@
+# Echo Light project environment (C:\Claude Work\Echo Light\.venv)
+# Runtime (keep in sync with Echo Light App\requirements.txt)
+PyQt6>=6.7,<7
+faster-whisper==1.2.1
+ctranslate2==4.8.2
+av==18.1.0
+numpy==2.4.6
+psutil==7.2.2
+# Development and testing
+pytest
+pytest-qt

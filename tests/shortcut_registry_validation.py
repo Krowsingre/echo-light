@@ -5,9 +5,6 @@ registry = build_default_registry()
 # Locked built-ins are present and active.
 for shortcut_id in (
     ShortcutIds.ALT_MODE,
-    ShortcutIds.ESC,
-    ShortcutIds.ESC_DOUBLE,
-    ShortcutIds.ALT_ESC,
     ShortcutIds.ALT_BACKSPACE,
     ShortcutIds.ALT_LEFT,
     ShortcutIds.ALT_RIGHT,
@@ -35,7 +32,7 @@ assert not registry.shortcuts[ShortcutIds.ALT_2].active
 
 # Locked shortcut and locked function mappings cannot be repurposed.
 try:
-    registry.assign(ShortcutIds.ESC, None)
+    registry.assign(ShortcutIds.ALT_ENTER, None)
     raise AssertionError("locked shortcut was editable")
 except PermissionError:
     pass

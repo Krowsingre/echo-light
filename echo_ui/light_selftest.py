@@ -61,6 +61,31 @@ def check_assets(asset_dir: Path) -> list[str]:
     return failures
 
 
+def check_manifest(root: Path) -> list[str]:
+    """Every shipped asset must match the hash recorded in LOCKED_VISUAL_ASSETS.sha256."""
+    import hashlib
+    manifest = Path(root) / "LOCKED_VISUAL_ASSETS.sha256"
+    if not manifest.exists():
+        return ["missing LOCKED_VISUAL_ASSETS.sha256"]
+    failures: list[str] = []
+    listed = set()
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        expected, rel = line.split(None, 1)
+        rel = rel.strip()
+        listed.add(Path(rel).name)
+        path = Path(root) / rel
+        if not path.exists():
+            failures.append(f"manifest lists a missing file: {rel}")
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            failures.append(f"asset changed from the approved version: {rel}")
+    for name in REQUIRED_ASSETS:
+        if name not in listed:
+            failures.append(f"asset not in manifest: {name}")
+    return failures
+
+
 def check_imports() -> list[str]:
     failures: list[str] = []
     for name in REQUIRED_IMPORTS:
@@ -72,7 +97,7 @@ def check_imports() -> list[str]:
 
 
 def run_self_test(asset_dir: Path, log_dir: Path | None = None) -> int:
-    failures = check_assets(asset_dir) + check_imports()
+    failures = check_assets(asset_dir) + check_manifest(Path(asset_dir).parent) + check_imports()
     if failures:
         for item in failures:
             print("FAIL:", item)

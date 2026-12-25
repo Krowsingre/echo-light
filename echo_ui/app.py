@@ -734,7 +734,6 @@ class EchoWindow(QWidget):
         self._alt_mode = False
         self._os_selection_index: int | None = None
         self._last_escape_press = 0.0
-        self._current_process_cancel_handler = None
         self._wire_shortcut_functions()
 
         # Diagnostic-only state. This build intentionally preserves the OSBar
@@ -763,8 +762,6 @@ class EchoWindow(QWidget):
         handlers = {
             FunctionIds.OS_NAVIGATION_MODE: self._enter_alt_mode,
             FunctionIds.HOME: self._return_home,
-            FunctionIds.FORCE_EXIT_APP: self._force_exit_app,
-            FunctionIds.CANCEL_CURRENT_PROCESS: self._cancel_current_process,
             FunctionIds.RESET_WINDOW: self._reset_default_geometry,
             FunctionIds.OS_SELECT_PREVIOUS: lambda: self._move_os_selection(-1),
             FunctionIds.OS_SELECT_NEXT: lambda: self._move_os_selection(1),
@@ -772,10 +769,6 @@ class EchoWindow(QWidget):
         }
         for designation, handler in handlers.items():
             self._shortcut_registry.set_function_handler(designation, handler)
-
-    def set_current_process_cancel_handler(self, handler) -> None:
-        """Future process-owning features can register one current cancel hook."""
-        self._current_process_cancel_handler = handler
 
     def _os_buttons(self) -> tuple[WindowButton, WindowButton, WindowButton]:
         return (self.min_btn, self.max_btn, self.close_btn)
@@ -814,37 +807,9 @@ class EchoWindow(QWidget):
         self._clear_os_selection()
         self._close_landing()
 
-    def _cancel_current_process(self) -> None:
-        LOG.info("Shortcut: cancel current process and return home")
-        handler = self._current_process_cancel_handler
-        self._current_process_cancel_handler = None
-        if handler is not None:
-            try:
-                handler()
-            except Exception:
-                LOG.exception("Current process cancel handler failed")
-        self._return_home()
-
-    def _force_exit_app(self) -> None:
-        LOG.critical("Shortcut: rapid double-Esc force exit")
-        root = logging.getLogger()
-        for handler in root.handlers:
-            try:
-                handler.flush()
-            except Exception:
-                pass
-        os._exit(0)
-
     def _handle_escape_press(self, alt_active: bool) -> None:
-        now = time.monotonic()
-        if (now - self._last_escape_press) <= self.ESC_DOUBLE_TAP_SECONDS:
-            self._last_escape_press = 0.0
-            self._shortcut_registry.invoke_shortcut(ShortcutIds.ESC_DOUBLE)
-            return
-        self._last_escape_press = now
-        self._shortcut_registry.invoke_shortcut(
-            ShortcutIds.ALT_ESC if alt_active else ShortcutIds.ESC
-        )
+        """ESC is not a registry shortcut. Echo Light handles it in EchoLightWindow."""
+        return
 
     @staticmethod
     def _number_shortcut_for_key(key: int) -> str | None:
