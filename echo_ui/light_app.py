@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import shutil
@@ -16,6 +17,9 @@ from .light_shell import GlassPanelSurface, LightShell, TranscriptionWorker
 from . import APP_VERSION
 from .assets import asset
 from .light_file_browser import EchoLightFileBrowser
+from .light_splash import SplashCard
+from .light_updates import UpdateControls
+from .logging_setup import data_dir
 from .media_types import MEDIA_EXTENSIONS
 
 LOG = logging.getLogger("echo.light")
@@ -102,6 +106,8 @@ class EchoLightWindow(LightShell):
         self._history_root = Path.home() / "Documents" / "Echo Light"
         self._history_root.mkdir(parents=True, exist_ok=True)
         self._refresh_light_history()
+        self.updates = UpdateControls(self, data_dir(), APP_VERSION)
+        self.updates.place(self.width(), self.height())
         # Activity Bar uses the exact Function Bar glass material. The renderer is stateless,
         # so sharing it preserves identical compositing without applying opacity to text/controls.
         # Activity Bar keeps the Function Bar material family/opacity, but uses
@@ -261,6 +267,7 @@ class EchoLightWindow(LightShell):
     def _set_landing_progress(self, value) -> None:
         super()._set_landing_progress(value)
         self._layout_light_file_browser()
+        self.updates.set_visible(self._landing_progress <= 0.001)
         if self._light_file_browser is not None and self._landing_progress < 0.999:
             self._light_file_browser.hide()
 
@@ -543,6 +550,21 @@ class EchoLightWindow(LightShell):
             self._terminate_confirmation_pending = False
             self._termination_confirmation_kind = None
         super().closeEvent(event)
+
+    # ---------- updates ----------
+    def update_message(self, message: str) -> None:
+        if self._terminate_confirmation_pending:
+            return  # never replace a question the user still has to answer
+        self._completion_ready = False
+        self._add_activity_message(message, activate=True)
+
+    def update_blocked(self) -> bool:
+        return bool(self._transcription_controls_locked()
+                    or (self._validation_worker and self._validation_worker.isRunning()))
+
+    def close_for_update(self) -> None:
+        LOG.info("LIGHT_CLOSE_FOR_UPDATE")
+        QApplication.exit(0)
 
     # ---------- drag gate ----------
     def _drop_target_contains(self, point: QPointF) -> bool:
@@ -1078,6 +1100,8 @@ class EchoLightWindow(LightShell):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._layout_light_file_browser()
+        if hasattr(self, "updates"):
+            self.updates.place(self.width(), self.height())
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if self._landing_open or self._landing_progress > 0.001:
@@ -1213,14 +1237,49 @@ class EchoLightWindow(LightShell):
         super().mouseReleaseEvent(event)
 
 
+def _hold_mutex(name: str) -> None:
+    """Hold a named mutex until this process ends, for the installer to look for."""
+    ctypes.windll.kernel32.CreateMutexW(None, False, name)
+
+
+def _open_window(card: SplashCard, window: EchoLightWindow, installed: bool) -> None:
+    """Look for updates if installed, then show the window behind the card."""
+    updates = window.updates
+
+    def show() -> None:
+        window.show()
+        if updates.update_did_not_take:
+            window.update_message("The update could not be installed. Echo Light is unchanged.")
+        LOG.info("Echo Light %s shown", APP_VERSION)
+
+    def opened() -> None:
+        card.leave(show)
+
+    if updates.just_updated:
+        card.say(f"Updated to {APP_VERSION.split()[0].lstrip('v')}", 0.6)
+        opened()
+    elif installed:
+        updates.look_while_opening(card, opened)
+    else:
+        card.say("Loading…", 0.6)
+        opened()
+
+
 def run() -> int:
+    installed = bool(getattr(sys, "frozen", False))
+    if installed:
+        _hold_mutex("EchoLightRunning")
     app = QApplication(sys.argv)
     app.setApplicationName("Echo Light")
     app.setApplicationDisplayName("Echo Light")
     app.setOrganizationName("Echo")
     app.setWindowIcon(QIcon(asset("app_icon.png")))
+    card = SplashCard(APP_VERSION)
+    card.show()
+    app.processEvents()
+    if installed:
+        _hold_mutex("EchoLightCardShown")
     window = EchoLightWindow()
     app.installEventFilter(window)
-    window.show()
-    LOG.info("Echo Light %s shown", APP_VERSION)
+    _open_window(card, window, installed)
     return app.exec()

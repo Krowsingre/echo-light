@@ -38,14 +38,14 @@ ROOT_ALLOWED = {
     "main_light.py", "requirements.txt", "run_echo_light.bat", "self_test_echo_light.bat",
 }
 # Present in a git checkout, never in the release zip.
-REPO_ONLY = {".git", ".gitignore"}
+REPO_ONLY = {".git", ".gitignore", ".github", "packaging"}
 ROOT_DIRS_ALLOWED = {"assets", "docs", "echo_ui", "tests", ".venv", "logs", "__pycache__", ".pytest_cache", ".ruff_cache"}
 
 
 def _py_sources():
     for p in ROOT.rglob("*.py"):
         rel = p.relative_to(ROOT).parts
-        if rel[0] in {".venv", "logs", "__pycache__"} or p.resolve() == THIS_FILE or p.name in {"test_shell.py", "test_cleanup.py"}:
+        if rel[0] in {".venv", "logs", "__pycache__", "packaging"} or p.resolve() == THIS_FILE or p.name in {"test_shell.py", "test_cleanup.py"}:
             continue
         yield p, p.read_text(encoding="utf-8")
 

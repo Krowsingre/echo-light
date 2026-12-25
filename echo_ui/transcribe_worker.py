@@ -14,7 +14,10 @@ from pathlib import Path
 
 import numpy as np
 
-from whisper_engine import TARGET_SPEED, TranscriptionProfile, TranscriptionResult, format_clock
+try:
+    from echo_ui.whisper_engine import TARGET_SPEED, TranscriptionProfile, TranscriptionResult, format_clock
+except ImportError:  # run as a script from source, with only this folder on the path
+    from whisper_engine import TARGET_SPEED, TranscriptionProfile, TranscriptionResult, format_clock
 
 SAMPLE_RATE = 16000
 SEAM_TOLERANCE_SECONDS = 0.100
