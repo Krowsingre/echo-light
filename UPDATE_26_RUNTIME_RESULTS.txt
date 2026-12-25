@@ -1,0 +1,33 @@
+PASS Are History Open normal-state pixels identical to Update 25?
+PASS Are Activity Bar and History button dimensions unchanged?
+PASS Does History hover fill the button with opaque established gold?
+PASS Does History press arm without opening and add text relief?
+PASS Does release open exactly once and return to hover pixels?
+PASS Does moving to another row restore the first button to normal?
+PASS Does dragging off restore normal while still held?
+PASS Does dragging back restore pressed relief?
+PASS Does release over a different row cancel the original click?
+PASS Does leaving the window clear the hover state?
+PASS Are app confirmation normal pixels identical to Update 25?
+PASS Does app confirmation hover fill gold?
+PASS Does app confirmation press add relief without execution?
+PASS Does dragging off app confirmation restore normal?
+PASS Does releasing outside app confirmation cancel execution?
+PASS Does releasing over app confirmation execute once and remove relief?
+PASS Does mouse-out restore app confirmation normal pixels?
+PASS Are transcription confirmation normal pixels identical to Update 25?
+PASS Does transcription confirmation hover fill gold?
+PASS Does transcription confirmation press add relief without execution?
+PASS Does dragging off transcription confirmation restore normal?
+PASS Does releasing outside transcription confirmation cancel execution?
+PASS Does releasing over transcription confirmation execute once and remove relief?
+PASS Does mouse-out restore transcription confirmation normal pixels?
+PASS Does Messages use exactly the browse font including spacing and kerning?
+PASS Is Messages text centered with word wrapping?
+PASS Is the history header centered in its original header zone?
+PASS Is the status header centered in its original header zone?
+PASS Is the message header centered in its original header zone?
+PASS Are both outgoing and incoming animated headers centered?
+PASS Does pressed text use the exact circular-control shadow/highlight offsets?
+PASS Does pressed text keep the live glyphs white?
+PASS Do relief colors/alpha match the existing first Function Bar circle?

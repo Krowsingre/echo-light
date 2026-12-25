@@ -77,6 +77,8 @@ class EchoLightWindow(EchoWindow):
         self._terminate_confirmation_pending = False
         self._termination_confirmation_kind: str | None = None
         self._terminate_button_pressed = False
+        self._activity_pointer_pos: QPointF | None = None
+        self._history_button_pressed_path: str | None = None
         self._light_message = ""
         self._light_source = ""
         self._light_output_dir = ""
@@ -804,17 +806,17 @@ class EchoLightWindow(EchoWindow):
             old_rect=QRectF(label_rect)
             old_rect.translate(0, -self._activity_anim_direction * travel * (1.0-frac))
             painter.setPen(QColor(self.UBAR_PRIMARY_COLOR.red(), self.UBAR_PRIMARY_COLOR.green(), self.UBAR_PRIMARY_COLOR.blue(), int(self.UBAR_PRIMARY_COLOR.alpha()*frac)))
-            painter.drawText(old_rect, Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter, self._activity_previous_view.upper())
+            painter.drawText(old_rect, Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignVCenter, self._activity_previous_view.upper())
             new_rect=QRectF(label_rect)
             new_rect.translate(0, self._activity_anim_offset)
             painter.setPen(QColor(self.UBAR_PRIMARY_COLOR.red(), self.UBAR_PRIMARY_COLOR.green(), self.UBAR_PRIMARY_COLOR.blue(), int(self.UBAR_PRIMARY_COLOR.alpha()*(1.0-frac))))
-            painter.drawText(new_rect, Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter, self._activity_view.upper())
+            painter.drawText(new_rect, Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignVCenter, self._activity_view.upper())
         else:
             header_color = self.UBAR_PRIMARY_COLOR
             if self._activity_view == "history" and not history_has_content:
                 header_color = self.UBAR_SECONDARY_COLOR
             painter.setPen(header_color)
-            painter.drawText(label_rect, Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter, self._activity_view.upper())
+            painter.drawText(label_rect, Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignVCenter, self._activity_view.upper())
 
         if self._activity_expanded:
             # Expanded-only zoning. The approved collapsed Activity Bar is unchanged.
@@ -871,11 +873,10 @@ class EchoLightWindow(EchoWindow):
                         painter.drawText(date_rect, Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter, shown)
                         painter.drawText(format_rect, Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter, fmt)
                         painter.drawText(mode_rect, Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter, kind)
-                        painter.setPen(QPen(QColor(184,158,103,150), 1.0))
-                        painter.setBrush(QColor(255,255,255,12))
-                        painter.drawRoundedRect(open_rect, 4, 4)
-                        painter.setPen(self.UBAR_PRIMARY_COLOR)
-                        painter.drawText(open_rect, Qt.AlignmentFlag.AlignCenter, "OPEN")
+                        self._paint_activity_button(
+                            painter, open_rect, "OPEN", radius=4, border_alpha=150,
+                            pressed=self._history_button_pressed_path == _raw,
+                        )
                     if len(items) > 5:
                         track = QRectF(rect.right()-8, body.top(), 2, min(body.height(), 5*34))
                         painter.fillRect(track, QColor(255,255,255,24))
@@ -884,14 +885,15 @@ class EchoLightWindow(EchoWindow):
                         y = track.top() + (track.height()-thumb_h) * (self._history_scroll_index/max_start)
                         painter.fillRect(QRectF(track.left(), y, track.width(), thumb_h), QColor(184,158,103,150))
             elif self._activity_view=="message":
-                # Messages intentionally use the same primary treatment as the
-                # Activity header / DRAG & DROP MEDIA HERE typography.
+                # Match OR CLICK HERE TO BROWSE: Segoe UI, 9px, normal,
+                # absolute 1.2px tracking, with the same Qt kerning behavior.
                 message_font = QFont("Segoe UI")
                 message_font.setPixelSize(9)
                 message_font.setWeight(QFont.Weight.Normal)
                 message_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
+                message_font.setKerning(True)
                 painter.setFont(message_font); painter.setPen(self.UBAR_PRIMARY_COLOR)
-                painter.drawText(body, Qt.AlignmentFlag.AlignTop|Qt.TextFlag.TextWordWrap, self._activity_message)
+                painter.drawText(body, Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignTop|Qt.TextFlag.TextWordWrap, self._activity_message)
                 if self._completion_ready:
                     button = self._completion_button_rect(rect)
                     painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor(184,158,103,235))
@@ -900,14 +902,12 @@ class EchoLightWindow(EchoWindow):
                     painter.drawText(button, Qt.AlignmentFlag.AlignCenter, "OPEN FOLDER")
                 if self._terminate_confirmation_pending:
                     button=self._terminate_button_rect(rect)
-                    # Normal Echo button treatment. Keyboard-default does not imply gold fill.
-                    fill = QColor(255,255,255,24 if self._terminate_button_pressed else 12)
-                    border = QColor(184,158,103,185 if self._terminate_button_pressed else 135)
-                    painter.setPen(QPen(border,1)); painter.setBrush(fill)
-                    painter.drawRoundedRect(button,5,5)
-                    painter.setFont(content_font); painter.setPen(self.UBAR_PRIMARY_COLOR)
+                    painter.setFont(content_font)
                     label = "CONFIRM CLOSE" if self._termination_confirmation_kind == "app" else "CONFIRM TERMINATION"
-                    painter.drawText(button,Qt.AlignmentFlag.AlignCenter,label)
+                    self._paint_activity_button(
+                        painter, button, label, radius=5, border_alpha=135,
+                        pressed=self._terminate_button_pressed,
+                    )
             elif self._activity_view=="status":
                 source_name=Path(self._light_source).name if self._light_source else "Preparing media"
                 status_font = QFont("Segoe UI")
@@ -937,6 +937,41 @@ class EchoLightWindow(EchoWindow):
                 painter.drawText(QRectF(body.left()+body.width()*0.29,metrics_top,body.width()*0.42,18),Qt.AlignmentFlag.AlignCenter,eta)
                 painter.drawText(QRectF(body.left()+body.width()*0.72,metrics_top,body.width()*0.28,18),Qt.AlignmentFlag.AlignRight,f"Elapsed {_clock(elapsed)}")
         painter.restore()
+
+    def _paint_activity_button(
+        self, painter: QPainter, rect: QRectF, label: str, *,
+        radius: float, border_alpha: int, pressed: bool,
+    ) -> None:
+        hovered = self._activity_pointer_pos is not None and rect.contains(self._activity_pointer_pos)
+        painter.save()
+        # Resting colors, borders, radii and geometry are exactly Update 25.
+        painter.setPen(QPen(QColor(184, 158, 103, 255 if hovered else border_alpha), 1.0))
+        painter.setBrush(QColor(184, 158, 103, 255) if hovered else QColor(255, 255, 255, 12))
+        painter.drawRoundedRect(rect, radius, radius)
+        if hovered and pressed:
+            # Reuse Ubar 11's circular-control three-layer micro-relief:
+            # lower/right shadow, upper/left highlight, unchanged live glyphs.
+            alpha = self.MIC_RING_ALPHAS[0]
+            painter.setPen(QColor(0, 0, 0, max(12, int(alpha * 0.85))))
+            painter.drawText(rect.translated(1.10, 1.10), Qt.AlignmentFlag.AlignCenter, label)
+            painter.setPen(QColor(224, 229, 226, max(10, int(alpha * 0.72))))
+            painter.drawText(rect.translated(-0.95, -0.95), Qt.AlignmentFlag.AlignCenter, label)
+        painter.setPen(QColor(255, 255, 255, 255) if hovered else self.UBAR_PRIMARY_COLOR)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
+        painter.restore()
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        self._activity_pointer_pos = event.position()
+        self.update()
+        if self._terminate_button_pressed or self._history_button_pressed_path is not None:
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._activity_pointer_pos = None
+        self.update()
+        super().leaveEvent(event)
 
     def _completion_button_rect(self, rect: QRectF) -> QRectF:
         return QRectF(rect.right()-136, rect.bottom()-34, 120, 22)
@@ -1042,6 +1077,7 @@ class EchoLightWindow(EchoWindow):
         if event.button() == Qt.MouseButton.LeftButton:
             rect = self._session_bar_rect()
             pos = event.position()
+            self._activity_pointer_pos = pos
 
             # Function Bar is always an explicit action surface. Any current
             # message is cleared first, then the normal browse interaction runs.
@@ -1101,12 +1137,27 @@ class EchoLightWindow(EchoWindow):
                 self._refresh_light_history()
                 for row_rect, path in self._history_row_rects(rect):
                     if row_rect.contains(pos):
-                        LOG.info("LIGHT_HISTORY_OPEN path=%s", path)
-                        self._open_history_location(path)
+                        self._history_button_pressed_path = path
+                        self.update()
                         event.accept(); return
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        self._activity_pointer_pos = event.position()
+        if event.button() == Qt.MouseButton.LeftButton and self._history_button_pressed_path is not None:
+            path = self._history_button_pressed_path
+            self._history_button_pressed_path = None
+            should_open = (
+                not self._landing_open and self._landing_progress <= 0.001
+                and any(row_path == path and row_rect.contains(event.position())
+                        for row_rect, row_path in self._history_row_rects(self._session_bar_rect()))
+            )
+            self.update()
+            event.accept()
+            if should_open:
+                LOG.info("LIGHT_HISTORY_OPEN path=%s", path)
+                self._open_history_location(path)
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._terminate_button_pressed:
             self._terminate_button_pressed = False
             should_confirm = (
