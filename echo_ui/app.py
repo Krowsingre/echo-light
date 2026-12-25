@@ -133,7 +133,6 @@ class WindowButton(QAbstractButton):
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setMouseTracking(True)
-        self.setAcceptDrops(True)
 
         self._default_name = ""
         self._hover_name = ""

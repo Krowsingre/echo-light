@@ -59,6 +59,9 @@ class EchoLightWindow(EchoWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Echo Light")
+        # The Function Bar is painted, not a child widget, so the window itself must
+        # accept drops or Qt never delivers dragEnterEvent/dropEvent to the drag gate.
+        self.setAcceptDrops(True)
         # Echo Light currently treats the approved default window as its minimum.
         self.setMinimumSize(self.INITIAL_W, self.INITIAL_H)
         self._landing_open = False
