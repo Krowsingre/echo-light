@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-echo [Echo Light v0.0.1 Pass 1] Creating/updating local Python environment...
+echo [Echo Light] Creating/updating local Python environment...
 if not exist ".venv\Scripts\python.exe" (
     py -3 -m venv .venv
     if errorlevel 1 goto :fail

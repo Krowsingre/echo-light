@@ -744,10 +744,10 @@ class EchoWindow(QWidget):
         self._sync_maximize_asset()
         r = self._landing_rect()
         LOG.info(
-            "Tpage 2 landing workspace logical_px x=%.2f y=%.2f w=%.2f h=%.2f window=%sx%s",
+            "Landing workspace logical_px x=%.2f y=%.2f w=%.2f h=%.2f window=%sx%s",
             r.x(), r.y(), r.width(), r.height(), self.width(), self.height(),
         )
-        LOG.info("Echo v0.0.1 Alpha Tpage 6 initialized")
+        LOG.info("Echo window initialized")
 
     @property
     def shortcut_registry(self):
@@ -1111,21 +1111,21 @@ class EchoWindow(QWidget):
         """Open the landing workspace with Transcription as the authoritative entry page."""
         if self._landing_page != "transcription":
             self._landing_page = "transcription"
-            LOG.info("Tabs 7 entry route: page=transcription")
+            LOG.info("Landing entry route: page=transcription")
         self._open_landing()
 
     def _open_live_transcription_landing(self) -> None:
         """Mic entry always opens the Live Transcription tab."""
         if self._landing_page != "live":
             self._landing_page = "live"
-            LOG.info("Tabs 7 mic entry route: page=live")
+            LOG.info("Landing mic entry route: page=live")
         self._open_landing()
 
     def _open_landing(self) -> None:
         if self._landing_open and self._landing_progress >= 0.999:
             return
-        LOG.info("Landing 7 rebuilt: open approved blank workspace")
-        LOG.info("Tabs 5 landing: raised line-under tabs using exact local Echo background; page=%s", self._landing_page)
+        LOG.info("Landing: open workspace")
+        LOG.info("Landing page=%s", self._landing_page)
         self._landing_open = True
         self._function_pressed = False
         self._function_press_armed = False
@@ -1134,7 +1134,7 @@ class EchoWindow(QWidget):
     def _close_landing(self) -> None:
         if not self._landing_open and self._landing_progress <= 0.001:
             return
-        LOG.info("Landing 7 rebuilt: retract workspace to function bar")
+        LOG.info("Landing: retract workspace to function bar")
         self._landing_open = False
         self._mic_button.setVisible(True)
         self._animate_landing_to(0.0)
@@ -1993,11 +1993,11 @@ class EchoWindow(QWidget):
             if rects[key].contains(point):
                 if self._landing_page != page:
                     self._landing_page = page
-                    LOG.info("Tabs 5 navigation: page=%s", page)
+                    LOG.info("Landing navigation: page=%s", page)
                     self.update(self._landing_rect().toAlignedRect())
                 return True
         if rects["tab_4"].contains(point):
-            LOG.info("tSet 1 navigation: exit landing")
+            LOG.info("Landing navigation: exit")
             self._close_landing()
             return True
         if self._landing_page == "transcription":
@@ -3138,5 +3138,5 @@ def run() -> int:
     window = EchoWindow()
     app.installEventFilter(window)
     window.show()
-    LOG.info("Echo v0.0.1 Alpha shown")
+    LOG.info("Echo window shown")
     return app.exec()

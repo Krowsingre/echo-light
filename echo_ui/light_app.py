@@ -13,6 +13,7 @@ from PyQt6.QtGui import QColor, QDesktopServices, QFont, QFontMetricsF, QIcon, Q
 from PyQt6.QtWidgets import QApplication, QDialogButtonBox
 
 from .app import EchoWindow, TranscriptionWorker, GlassPanelSurface
+from . import APP_VERSION
 from .assets import asset
 from .light_file_browser import EchoLightFileBrowser
 
@@ -82,6 +83,9 @@ class EchoLightWindow(EchoWindow):
         self._light_message = ""
         self._light_source = ""
         self._light_output_dir = ""
+        # Folder of the job still in progress. Empty once that job has delivered
+        # its output or ended, so emergency exit can never discard a finished job.
+        self._active_output_dir = ""
         self._light_progress = 0.0
         self._light_started = False
         self._completion_ready = False
@@ -89,13 +93,13 @@ class EchoLightWindow(EchoWindow):
         self._cancel_requested = False
         self._validation_worker: MediaValidationWorker | None = None
         self._validation_cancel_requested = False
-        # Update 10: Light owns a file-browser-only Landing surface.
+        # Light owns a file-browser-only Landing surface.
         # The browser is created when expansion begins, never at application launch.
         self._light_file_browser: EchoLightFileBrowser | None = None
         # The experimental embedded IExplorerBrowser path is intentionally parked.
         self._message_outside_press_global: QPointF | None = None
         self._landing_outside_press_global: QPointF | None = None
-        # Update 11: browser prepares during expansion but is revealed only
+        # The browser prepares during expansion but is revealed only
         # after the approved Landing animation reaches its final state.
         self._landing_anim.finished.connect(self._light_landing_animation_finished)
         self._esc_count = 0
@@ -124,7 +128,7 @@ class EchoLightWindow(EchoWindow):
                 (1.00, (88, 97, 95, 198)),
             ),
         )
-        LOG.info("ECHO_LIGHT PASS1 initialized output_root=%s", self._history_root)
+        LOG.info("ECHO_LIGHT initialized version=%s output_root=%s", APP_VERSION, self._history_root)
 
     def _light_scale(self) -> float:
         return max(1.0, min(1.32, min(self.width()/self.INITIAL_W, self.height()/self.INITIAL_H)))
@@ -331,6 +335,7 @@ class EchoLightWindow(EchoWindow):
             self.update()
             return
         self._light_output_dir = out
+        self._active_output_dir = out
         self._tpage_save_dir = out
         self._light_state = "fast"
         self._activity_view = "status"
@@ -368,6 +373,8 @@ class EchoLightWindow(EchoWindow):
         self.update()
 
     def _light_worker_complete(self, output_dir: str) -> None:
+        # Output is delivered: from here on this folder belongs to the user.
+        self._active_output_dir = ""
         if self._discard_on_finish:
             self._delete_session_folder(output_dir)
             return
@@ -398,6 +405,7 @@ class EchoLightWindow(EchoWindow):
         self.update()
 
     def _light_worker_finished(self) -> None:
+        self._active_output_dir = ""
         self._mic_button.setActiveRed(False)
         if self._discard_on_finish:
             self._delete_session_folder(self._light_output_dir)
@@ -456,7 +464,8 @@ class EchoLightWindow(EchoWindow):
         if not active and not closing:
             return
         kind = "app" if closing else "process"
-        self._pending_close = bool(closing)
+        # Showing the prompt never schedules a close. _pending_close is set only
+        # by _confirm_termination, after the user presses CONFIRM CLOSE.
         self._terminate_confirmation_pending = True
         self._termination_confirmation_kind = kind
         self._terminate_button_pressed = False
@@ -503,17 +512,23 @@ class EchoLightWindow(EchoWindow):
     def _hard_exit_light(self) -> None:
         """Emergency exit: never wait synchronously for workers or cleanup."""
         LOG.critical("LIGHT_TRIPLE_ESC_HARD_EXIT")
+        # Only the unfinished folder of a job that is still running is discarded.
+        # A completed (or already ended) job's folder is never touched here.
+        discard = ""
         try:
             if self._transcribe_worker and self._transcribe_worker.isRunning():
+                discard = self._active_output_dir
                 self._discard_on_finish = True
                 self._transcribe_worker.cancel()
         except Exception:
             LOG.exception("LIGHT_HARD_EXIT_CANCEL_FAILED")
         # Best-effort removal only. The emergency path must not block on a worker.
-        try:
-            self._delete_session_folder(self._light_output_dir)
-        except Exception:
-            LOG.exception("LIGHT_HARD_EXIT_CLEANUP_FAILED")
+        if discard:
+            try:
+                LOG.critical("LIGHT_HARD_EXIT_DISCARD_ACTIVE folder=%s", discard)
+                self._delete_session_folder(discard)
+            except Exception:
+                LOG.exception("LIGHT_HARD_EXIT_CLEANUP_FAILED")
         for handler in logging.getLogger().handlers:
             try:
                 handler.flush()
@@ -944,12 +959,12 @@ class EchoLightWindow(EchoWindow):
     ) -> None:
         hovered = self._activity_pointer_pos is not None and rect.contains(self._activity_pointer_pos)
         painter.save()
-        # Resting colors, borders, radii and geometry are exactly Update 25.
+        # Resting colors, borders, radii and geometry are the approved normal state.
         painter.setPen(QPen(QColor(184, 158, 103, 255 if hovered else border_alpha), 1.0))
         painter.setBrush(QColor(184, 158, 103, 255) if hovered else QColor(255, 255, 255, 12))
         painter.drawRoundedRect(rect, radius, radius)
         if hovered and pressed:
-            # Reuse Ubar 11's circular-control three-layer micro-relief:
+            # Reuse the Function Bar circular-control three-layer micro-relief:
             # lower/right shadow, upper/left highlight, unchanged live glyphs.
             alpha = self.MIC_RING_ALPHAS[0]
             painter.setPen(QColor(0, 0, 0, max(12, int(alpha * 0.85))))
@@ -1024,8 +1039,8 @@ class EchoLightWindow(EchoWindow):
         x = self._round_physical_pixel(target.x()*dpr)/dpr
         y = self._round_physical_pixel(target.y()*dpr)/dpr
         # Reuse only the approved concentric Echo icon from the existing asset.
-        # The raster's Echo icon ends before x=32. Update 2 cropped through x=43,
-        # accidentally carrying the old lockup's first glyph into the Light lockup.
+        # The raster's Echo icon ends before x=32. Cropping wider would carry the
+        # old lockup's first glyph into the Light lockup.
         icon_src_w = 31.0
         icon_src = QRectF(0, 0, icon_src_w, self._brand_top_left.height())
         icon_h = target.height()
@@ -1205,5 +1220,5 @@ def run() -> int:
     window = EchoLightWindow()
     app.installEventFilter(window)
     window.show()
-    LOG.info("Echo Light Pass 1 shown")
+    LOG.info("Echo Light %s shown", APP_VERSION)
     return app.exec()

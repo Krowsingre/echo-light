@@ -1,4 +1,4 @@
-Landing 7 rebuilt reference specification
+Landing workspace reference specification
 Source image: approved_landing_reference.png
 Reference size: 1672 x 941 px
 Measured workspace crop: x=36..1635, y=214..900 inclusive

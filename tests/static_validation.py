@@ -263,8 +263,8 @@ assert 'LANDING_RADIUS_RATIO = 45.0 / 1672.0' in text
 assert 'top = float(self.FUNCTION_BAR_TOP)' in text
 assert 'self._landing_workspace_reference = QPixmap(asset("landing_workspace_reference.png"))' in text
 assert 'painter.drawPixmap(rect, self._landing_workspace_reference, source)' in text
-assert 'Landing 7 rebuilt: open approved blank workspace' in text
-assert 'Landing 7 rebuilt: retract workspace to function bar' in text
+assert 'Landing: open workspace' in text
+assert 'Landing: retract workspace to function bar' in text
 assert 'QRadialGradient(center' not in text[text.find('def _paint_function_bar'):text.find('def _paint_mic_rings')]
 print("Static validation passed.")
 

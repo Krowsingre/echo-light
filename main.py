@@ -74,15 +74,15 @@ def self_test() -> int:
             LOG.error("Self-test failure: %s", item)
         return 1
 
-    print("Echo v0.0.1 Alpha background + interactive OS-bar self-test: PASS")
+    print("Echo background + interactive OS-bar self-test: PASS")
     print(f"Persistent logs: {LOG_DIR}")
     print(f"Render diagnostics: {LOG_DIR / 'render_diagnostics.log'}")
-    LOG.info("v0.0.1 Alpha OS-bar self-test passed")
+    LOG.info("OS-bar self-test passed")
     return 0
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Echo Transcriber v0.0.1 Alpha")
+    p = argparse.ArgumentParser(description="Echo Transcriber")
     p.add_argument("--self-test", action="store_true")
     return p.parse_args()
 

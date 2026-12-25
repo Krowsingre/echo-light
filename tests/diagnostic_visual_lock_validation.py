@@ -8,7 +8,7 @@ APP = ROOT / "echo_ui" / "app.py"
 EXPECTED_VISUAL_FUNCTION_HASHES = {'WindowButton.paintEvent': 'aacf2d10bc5b1d4febbf88af6c63e5ad2160ebfc483fd6f9f28700d6a643593b', 'EchoWindow._position_window_controls': '66134b851cb7527135e9a6673dd691b7eb974d9b8478c6d0f3a88435d196beed', 'EchoWindow._paint_background': 'a2bbbba6b7bf7b1c2bb183873f4d8c890130c947a73b81fdd2e1fd52e3247757', 'EchoWindow._brand_scale_factor': '34280f625031d12018289e7a0b5eac6df72ead085a4409bbb2984ef8a25dde66', 'EchoWindow._brand_target_rect': 'aca9ba4c8d5993e0a0e9dc5331922eb2436ff8a0c481817a955f00e8a1fb7c0e', 'EchoWindow._paint_brand_top_left': '72bf4a9992f70dd9d9fc8df048439dbefac5013797c4b463a860a19488102bdb'}
 
 # Every visual asset must be byte-for-byte identical to the approved OSBar 18 package.
-manifest = (ROOT / "OSBAR18_LOCKED_VISUAL_ASSETS.sha256").read_text(encoding="utf-8").splitlines()
+manifest = (ROOT / "LOCKED_VISUAL_ASSETS.sha256").read_text(encoding="utf-8").splitlines()
 for line in manifest:
     expected, rel = line.split(None, 1)
     path = ROOT / rel.strip()
