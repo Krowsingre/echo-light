@@ -1,5 +1,6 @@
-"""Tests for in-app updates: the button, the update on launch switch, what is
-remembered between runs, and that only a verified installer is ever started.
+"""Tests for in-app updates: the button, the update on launch switch, the card that
+updates happen inside, what is remembered between runs, and that only a verified
+installer is ever started.
 
 A small web server on this PC stands in for GitHub, and nothing is installed.
 Needs the real PyQt6 (runs offscreen, no window appears). Run directly:
@@ -28,6 +29,8 @@ from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 
 from echo_ui import APP_VERSION, updater  # noqa: E402
+from echo_ui.light_splash import SplashCard  # noqa: E402
+from echo_ui.light_updates import UpdateControls  # noqa: E402
 
 INSTALLER = b"stand-in installer" * 50_000
 CHECK, UPDATE = "CHECK FOR UPDATES", "UPDATE NOW"
@@ -68,17 +71,37 @@ class FakeGitHub:
         return sum(path != "/latest" for path in self.requests)
 
 
+class FakeInstaller:
+    def poll(self):
+        return None
+
+
 def _run(body) -> None:
     github = FakeGitHub()
     started: list[Path] = []
     closed: list[bool] = []
+    said: list[str] = []
+    real_say = SplashCard.say
+
+    def start(path, picture, place):
+        started.append(path)
+        assert picture.read_bytes()[:2] == b"BM", "the installer needs a picture of the card"
+        return FakeInstaller()
+
+    def say(card, label, progress):
+        said.append(label)
+        real_say(card, label, progress)
+
     env = Env()
     try:
         with patch.object(updater, "LATEST_RELEASE_URL", github.base + "latest"), \
              patch.object(updater, "DOWNLOAD_PREFIX", github.base + "download/"), \
-             patch.object(updater, "start_installer", started.append), \
+             patch.object(updater, "start_installer", start), \
+             patch.object(updater, "installer_card_shown", lambda: True), \
+             patch.object(SplashCard, "say", say), \
+             patch.object(SplashCard, "AT_LEAST_MS", 0), patch.object(SplashCard, "HOLD_MS", 0), \
              patch.object(la.EchoLightWindow, "close_for_update", lambda self: closed.append(True)):
-            env.github, env.started, env.closed = github, started, closed
+            env.github, env.started, env.closed, env.said = github, started, closed, said
             body(env)
             assert len(started) == len(closed), "Echo Light must close exactly when an installer starts"
     finally:
@@ -97,12 +120,31 @@ def _reopen(env) -> None:
     _APP.processEvents()
 
 
+def _open(env) -> SplashCard:
+    """Open Echo Light as run() does for the installed app, card first."""
+    env.window.hide()
+    env.window.deleteLater()
+    env.closed.clear()
+    env.said.clear()
+    card = SplashCard(APP_VERSION)
+    card.show()
+    with patch.object(Path, "home", return_value=env.home):
+        env.window = la.EchoLightWindow()
+    la._open_window(card, env.window, True)
+    deadline = time.monotonic() + 15
+    while not env.window.isVisible() and not env.closed:
+        assert time.monotonic() < deadline, "Echo Light never opened"
+        _APP.processEvents()
+        time.sleep(0.005)
+    return card
+
+
 def _button(env):
-    return env.window._updates.button
+    return env.window.updates.button
 
 
 def _switch(env):
-    return env.window._updates.switch
+    return env.window.updates.switch
 
 
 def _click(widget) -> None:
@@ -111,7 +153,7 @@ def _click(widget) -> None:
 
 def _settle(env) -> None:
     deadline = time.monotonic() + 15
-    while env.window._updates._busy and not env.closed:
+    while env.window.updates._busy and not env.closed:
         assert time.monotonic() < deadline, "the update did not finish"
         _APP.processEvents()
         time.sleep(0.005)
@@ -205,7 +247,7 @@ def test_update_now_waits_for_a_running_transcription():
         _check(env)
         env.window._transcribe_worker = FakeWorker()
         _click(_button(env))
-        assert not env.window._updates._busy and not env.started
+        assert not env.window.updates._busy and not env.started
         assert "TRANSCRIPTION" in env.window._activity_message
         env.window._transcribe_worker = None
     _run(body)
@@ -224,52 +266,75 @@ def test_update_on_launch_is_on_by_default_and_remembered():
     _run(body)
 
 
-def test_launch_installs_a_new_version():
+def test_opening_installs_a_new_version_inside_the_card():
     def body(env):
-        env.window.check_for_updates_on_launch()
-        _settle(env)
-        assert len(env.started) == 1
+        _open(env)
+        assert len(env.started) == 1 and not env.window.isVisible(), "the window must not show before the update"
+        assert env.said[0] == "Looking for updates…" and env.said[-1] == "Installing…"
+        assert "Updating to 99.0.0… 100%" in env.said, env.said
     _run(body)
 
 
-def test_launch_does_nothing_when_switched_off():
+def test_opening_after_an_update_says_so():
+    def body(env):
+        _open(env)
+        with patch.object(la, "APP_VERSION", "v99.0.0 Alpha"):
+            _open(env)
+        assert env.said[0] == "Updated to 99.0.0" and env.window.isVisible()
+        _open(env)
+        assert "Updated to 99.0.0" not in env.said, "it is only said once"
+        env.closed.append(True)
+    _run(body)
+
+
+def test_opening_does_not_look_when_switched_off():
     def body(env):
         _click(_switch(env))
-        env.window.check_for_updates_on_launch()
-        assert not env.window._updates._busy and not env.github.requests
+        _open(env)
+        assert env.window.isVisible() and not env.github.requests
     _run(body)
 
 
-def test_launch_never_interrupts_someone_already_working():
+def test_an_update_that_does_not_take_is_reported_and_not_repeated():
     def body(env):
-        env.window.check_for_updates_on_launch()
-        env.window._light_source = "lecture.mp3"
-        _settle(env)
-        assert not env.started
-        assert _button(env).text() == UPDATE
-    _run(body)
-
-
-def test_launch_tries_each_version_only_once():
-    def body(env):
-        env.window.check_for_updates_on_launch()
-        _settle(env)
-        _reopen(env)  # still the old version: the update did not take
-        env.closed.clear()
-        env.window.check_for_updates_on_launch()
-        _settle(env)
+        _open(env)
+        for _ in range(2):  # opens again, still the old version
+            _open(env)
+            assert env.window.isVisible() and _button(env).text() == UPDATE
         assert len(env.started) == 1, "the app would restart in a loop"
         env.closed.append(True)
-        assert _button(env).text() == UPDATE
     _run(body)
 
 
-def test_launch_is_silent_when_offline():
+def test_opening_offline_just_opens():
     def body(env):
         with patch.object(updater, "LATEST_RELEASE_URL", "http://127.0.0.1:1/latest"):
-            env.window.check_for_updates_on_launch()
+            _open(env)
+        assert env.window.isVisible() and not env.window._activity_message and _button(env).text() == CHECK
+    _run(body)
+
+
+def test_opening_does_not_wait_long_for_github():
+    def body(env):
+        real = updater.find_update
+        with patch.object(UpdateControls, "LOOK_WAIT_MS", 50), \
+             patch.object(updater, "find_update", lambda v: (time.sleep(0.6), real(v))[1]):
+            _open(env)
+            assert env.window.updates._busy, "it waited for the answer"
             _settle(env)
-        assert not env.window._activity_message and _button(env).text() == CHECK
+        assert not env.started and _button(env).text() == UPDATE, "a late update is offered, not installed"
+        assert "IS AVAILABLE" in env.window._activity_message
+    _run(body)
+
+
+def test_update_now_swaps_the_window_for_the_card_and_back_if_it_fails():
+    def body(env):
+        _check(env)
+        env.github.digest = "sha256:" + "0" * 64
+        _click(_button(env))
+        assert not env.window.isVisible() and env.window.updates._card.isVisible()
+        _settle(env)
+        assert env.window.isVisible() and env.window.updates._card is None
     _run(body)
 
 

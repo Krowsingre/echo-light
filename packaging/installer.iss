@@ -43,16 +43,59 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\{#AppExe}"; Flags: nowait; Check: StartedByEchoLight
 
 [UninstallDelete]
 ; Settings, logs and downloaded updates. Transcripts are in Documents and stay.
 Type: filesandordirs; Name: "{localappdata}\{#AppName}"
 
 [Code]
+{ An update from inside Echo Light passes /RELAUNCH=1 and a picture of its card. Setup
+  runs out of sight and shows only that picture, in the same place, until the new
+  version's own card is up. }
+var
+  Card: TSetupForm;
+  AppFile: String;
+
+function CreateRoundRectRgn(Left, Top, Right, Bottom, Width, Height: Integer): THandle;
+  external 'CreateRoundRectRgn@gdi32.dll stdcall';
+function SetWindowRgn(Wnd: HWND; Region: THandle; Redraw: BOOL): Integer;
+  external 'SetWindowRgn@user32.dll stdcall';
+
 function StartedByEchoLight: Boolean;
 begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
+procedure ShowCard;
+var
+  Picture: TBitmapImage;
+  Corner: Integer;
+begin
+  Card := CreateCustomForm(100, 100, True, True);
+  Card.BorderStyle := bsNone;
+  Card.Caption := 'Updating Echo Light';
+  Card.Position := poDesigned;
+  Picture := TBitmapImage.Create(Card);
+  Picture.Parent := Card;
+  Picture.AutoSize := True;
+  Picture.Bitmap.LoadFromFile(ExpandConstant('{param:CARD}'));
+  Card.SetBounds(StrToInt(ExpandConstant('{param:CARDX|0}')), StrToInt(ExpandConstant('{param:CARDY|0}')),
+    Picture.Bitmap.Width, Picture.Bitmap.Height);
+  Corner := 2 * StrToInt(ExpandConstant('{param:CARDR|0}'));
+  SetWindowRgn(Card.Handle, CreateRoundRectRgn(0, 0, Card.Width + 1, Card.Height + 1, Corner, Corner), False);
+  Card.Show;
+  Card.Update;
+end;
+
+procedure InitializeWizard;
+begin
+  AppFile := AddBackslash(WizardDirValue) + '{#AppExe}';
+  if StartedByEchoLight and FileExists(ExpandConstant('{param:CARD}')) then
+    try
+      ShowCard;
+    except
+      Log('The card could not be shown: ' + GetExceptionMessage);
+    end;
 end;
 
 function WaitUntilClosed: Boolean;
@@ -68,8 +111,8 @@ begin
         Result := False;
         Exit;
       end;
-    Sleep(250);
-    Waited := Waited + 250;
+    Sleep(100);
+    Waited := Waited + 100;
   end;
 end;
 
@@ -77,6 +120,26 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   if not WaitUntilClosed then
     Result := 'Echo Light is still open, so nothing was changed.';
+end;
+
+{ Runs however Setup ends, so a failed update still brings Echo Light back. }
+procedure DeinitializeSetup;
+var
+  Waited, Code: Integer;
+begin
+  if not StartedByEchoLight then
+    Exit;
+  if FileExists(AppFile) and (not CheckForMutexes('EchoLightRunning')) then
+    if Exec(AppFile, '', ExtractFileDir(AppFile), SW_SHOWNORMAL, ewNoWait, Code) then begin
+      Waited := 0;
+      while (not CheckForMutexes('EchoLightCardShown')) and (Waited < 15000) do begin
+        Sleep(50);
+        Waited := Waited + 50;
+      end;
+      Sleep(150);
+    end;
+  if Card <> nil then
+    Card.Free;
 end;
 
 function InitializeUninstall: Boolean;

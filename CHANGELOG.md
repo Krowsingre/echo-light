@@ -4,7 +4,8 @@
 Echo Light can now be installed, and updates itself.
 - Added a Windows installer, Echo-Light-Setup.exe. It needs no Python and no administrator.
 - Added CHECK FOR UPDATES in the bottom-right corner. When a newer version is out it says UPDATE NOW, also after a restart, until the update is installed.
-- Added the UPDATE ON LAUNCH switch, on by default. It never interrupts a file you have already started on.
+- Added a card that shows while Echo Light opens. Updates happen inside it, from the download to "Updated to", without an installer window.
+- Added the UPDATE ON LAUNCH switch, on by default. It updates before the window opens, so it never interrupts anything.
 - The installed app keeps its logs and settings in %LOCALAPPDATA%\Echo Light.
 - av is now 18.1.1. Version 18.1.0 was withdrawn for a memory corruption bug.
 

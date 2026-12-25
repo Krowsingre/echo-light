@@ -6,6 +6,7 @@ settings.json, so the window can still offer it after a restart.
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import logging
@@ -26,6 +27,7 @@ LOG = logging.getLogger("echo.update")
 LATEST_RELEASE_URL = "https://api.github.com/repos/Krowsingre/echo-light/releases/latest"
 DOWNLOAD_PREFIX = "https://github.com/Krowsingre/echo-light/releases/download/"
 INSTALLER_NAME = "Echo-Light-Setup.exe"
+INSTALLER_CARD_TITLE = "Updating Echo Light"  # as in packaging/installer.iss
 NETWORK_TIMEOUT_SECONDS = 20
 
 
@@ -104,6 +106,15 @@ class UpdateSettings:
     def auto_attempted(self, version: str) -> None:
         self._set("auto_attempted", version)
 
+    @property
+    def installing(self) -> str:
+        """The version whose installer was started, until Echo Light next opens."""
+        return str(self._data.get("installing") or "")
+
+    @installing.setter
+    def installing(self, version: str) -> None:
+        self._set("installing", version)
+
 
 # ---------------------------------------------------------------- GitHub
 def _open(url: str):
@@ -172,7 +183,7 @@ def download(release: Release, folder: Path, progress: Callable[[int], None]) ->
 
 
 def remove_downloads(folder: Path) -> None:
-    for path in folder.glob("Echo-Light-Setup-*"):
+    for path in [*folder.glob("Echo-Light-Setup-*"), *folder.glob("card.bmp")]:
         try:
             path.unlink()
         except OSError:
@@ -194,11 +205,18 @@ def other_instances() -> int:
     return count
 
 
-def start_installer(path: Path) -> None:
-    """Start the installer. It waits for Echo Light to close, then reopens it."""
+def start_installer(path: Path, picture: Path, place: tuple[int, int, int]) -> subprocess.Popen:
+    """Start the installer out of sight. It shows only the picture of the card, waits
+    for Echo Light to close, and opens it again when it is done."""
     # The new version must not inherit this version's PyInstaller variables.
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("_PYI")}
+    x, y, radius = place
     try:
-        subprocess.Popen([str(path), "/SILENT", "/NORESTART", "/RELAUNCH=1"], env=env, close_fds=True)
+        return subprocess.Popen([str(path), "/VERYSILENT", "/NORESTART", "/RELAUNCH=1", f"/CARD={picture}",
+                                 f"/CARDX={x}", f"/CARDY={y}", f"/CARDR={radius}"], env=env, close_fds=True)
     except OSError as exc:
         raise UpdateError("The update could not be started. Try again.") from exc
+
+
+def installer_card_shown() -> bool:
+    return bool(ctypes.windll.user32.FindWindowW(None, INSTALLER_CARD_TITLE))

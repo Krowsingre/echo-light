@@ -10,8 +10,8 @@ Version: see `VERSION.txt`. What changed in each version: see `CHANGELOG.md`.
 3. Open Echo Light from the Start menu or the desktop. Uninstall it from Windows Settings, Apps; your transcripts in Documents are kept.
 
 ## Updates
-- CHECK FOR UPDATES, in the bottom-right corner, looks for a newer release on GitHub. If there is one, the button says UPDATE NOW, and keeps saying it after a restart until the update is installed. UPDATE NOW downloads the new version, installs it and reopens Echo Light.
-- UPDATE ON LAUNCH is on by default: each time the installed app starts, it installs a newer release by itself and reopens. If you have already started on something, it leaves the update to the button instead. It tries each release once.
+- CHECK FOR UPDATES, in the bottom-right corner, looks for a newer release on GitHub. If there is one, the button says UPDATE NOW, and keeps saying it after a restart until the update is installed. UPDATE NOW swaps the window for a card that shows the download and the installation, and Echo Light reopens on the new version.
+- UPDATE ON LAUNCH is on by default: while the opening card is up, the installed app looks for a newer release, and installs it inside the card before the window opens. If GitHub takes more than three seconds to answer, Echo Light opens anyway and leaves the update to the button. It tries each release once.
 - A download is only installed if it matches the SHA-256 checksum GitHub publishes for it.
 
 ## Run from source
@@ -55,7 +55,7 @@ Run each script in `tests` with the app's own Python, for example `.venv\Scripts
 | `test_shell.py` | Window drag, resize, buttons, Alt navigation, the Landing, and that the full app's code is gone |
 | `test_strip.py` | The package holds only Echo Light's files, assets and shortcuts |
 | `test_cleanup.py` | This README, the tests folder, and dead code in Echo Light |
-| `test_updates.py` | The update button, update on launch, and that only a verified installer is started |
+| `test_updates.py` | The update button, update on launch, the card they happen in, and that only a verified installer is started |
 | `test_version.py` | `VERSION.txt`, the package version and the changelog agree |
 | `shortcut_registry_validation.py` | The keyboard shortcut table |
 
@@ -65,6 +65,7 @@ Run each script in `tests` with the app's own Python, for example `.venv\Scripts
 - `echo_ui/light_shell.py`: the frame: borderless window, resize, buttons, Alt navigation, painting.
 - `echo_ui/light_file_browser.py`: the file browser.
 - `echo_ui/whisper_engine.py` and `echo_ui/transcribe_worker.py`: the transcription engine.
+- `echo_ui/light_splash.py`: the card shown while Echo Light opens and updates.
 - `echo_ui/light_updates.py` and `echo_ui/updater.py`: the update controls, and finding and installing updates.
 - `packaging/`: `build.ps1` builds the installer with PyInstaller and Inno Setup.
 - `.github/workflows/installer.yml`: builds and tests the installer. Merging a new `VERSION.txt` to main publishes it as a release, which is what installed copies update to.
