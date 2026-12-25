@@ -1,0 +1,14 @@
+Landing 7 rebuilt reference specification
+Source image: approved_landing_reference.png
+Reference size: 1672 x 941 px
+Measured workspace crop: x=36..1635, y=214..900 inclusive
+Crop size: 1600 x 687 px
+Measured corner radius target: approximately 45 px at reference scale
+Runtime structural rule:
+  top = FUNCTION_BAR_TOP
+  left = right = bottom = one shared shell margin
+  shell margin = window_width * (36 / 1672)
+  corner radius = window_width * (45 / 1672)
+Surface source:
+  assets/landing_workspace_reference.png is an exact crop of the approved reference.
+  No generated gradient, embossing, bevel, glow, halo, or inferred surface treatment is used.
