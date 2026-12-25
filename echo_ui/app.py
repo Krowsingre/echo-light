@@ -69,7 +69,14 @@ class TranscriptionWorker(QThread):
         from dataclasses import replace
         started = time.monotonic()
         try:
+            # Imported before the main try block so a missing package reaches
+            # the failure handler instead of leaving CancelledError unbound.
             from .whisper_engine import CancelledError, TranscriptionEngine
+        except Exception as exc:
+            LOG.exception("CHECKPOINT ENGINE_IMPORT_FAILED source=%s", self.media_path)
+            self.failed.emit(f"The transcription engine could not start: {exc}")
+            return
+        try:
             LOG.info("CHECKPOINT ENGINE_REQUESTED source=%s output=%s", self.media_path, self.output_dir)
             self.status.emit("Starting engine")
             self._cancel_event = threading.Event()

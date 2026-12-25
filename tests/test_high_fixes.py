@@ -8,6 +8,8 @@ Covers:
       painted or clickable together.
   H3  The engine is always handed a local model folder, never the name "small" (which
       downloads silently). A missing model shows a plain message and starts nothing.
+  H4  When the engine cannot start (a missing package) or the worker ends without a
+      result, the job shows "Transcription failed" and the app returns to a usable state.
 
 Needs real PyQt6 (offscreen). Run with pytest from the app folder:
     python -m pytest tests/test_high_fixes.py
@@ -454,3 +456,83 @@ def test_h3_installer_downloads_into_empty_cache_and_model_loads_without_network
         from faster_whisper import WhisperModel
         with patch.object(huggingface_hub, "snapshot_download", side_effect=AssertionError("network used")):
             WhisperModel(str(folder), device="cpu", compute_type="int8")
+
+
+# ---------------------------------------------------------------- H4: engine stops without a result
+
+def run_worker_with_broken_import(tmp: Path, broken: dict) -> list[str]:
+    """Run TranscriptionWorker.run() directly while some module cannot be imported."""
+    failures: list[str] = []
+    worker = app_mod.TranscriptionWorker(str(tmp / "a.mp3"), str(tmp / "out"), ["txt"])
+    worker.failed.connect(failures.append)
+    with patch.dict(sys.modules, broken):
+        if "echo_ui.whisper_engine" not in broken:
+            sys.modules.pop("echo_ui.whisper_engine", None)  # force a fresh import
+        worker.run()
+    return failures
+
+
+def test_h4_missing_package_reaches_the_failure_handler(tmp_path):
+    failures = run_worker_with_broken_import(tmp_path, {"psutil": None})
+    assert len(failures) == 1
+    assert "could not start" in failures[0]
+
+
+def test_h4_unimportable_engine_module_reaches_the_failure_handler(tmp_path):
+    failures = run_worker_with_broken_import(tmp_path, {"echo_ui.whisper_engine": None})
+    assert len(failures) == 1
+    assert "could not start" in failures[0]
+
+
+def test_h4_worker_ending_without_result_shows_failed_and_returns_to_usable_state():
+    env = Env()
+    try:
+        w = env.window
+        worker, out = env.start_job()
+        w._mic_button.setActiveRed(True)
+        worker.running = False
+        w._light_worker_finished()  # no completed and no failed signal arrived
+        assert w._light_state == "message"
+        assert w._activity_message.upper().startswith("TRANSCRIPTION FAILED.")
+        assert w._completion_ready is False
+        assert w._mic_button._active_red is False
+        assert not out.exists(), "empty session folder must be removed"
+        assert w._active_output_dir == ""
+    finally:
+        env.close()
+
+
+def test_h4_normal_completion_is_not_turned_into_a_failure():
+    env = Env()
+    try:
+        worker, out = env.start_job()
+        env.complete_job(worker, out)
+        assert env.window._activity_message == "Transcription complete."
+        assert env.window._completion_ready is True
+        assert out.exists()
+    finally:
+        env.close()
+
+
+def test_h4_reported_failure_is_not_reported_twice():
+    env = Env()
+    try:
+        worker, _out = env.start_job()
+        env.fail_job(worker)
+        assert env.window._activity_message.upper() == "TRANSCRIPTION FAILED. RUNTIMEERROR: DECODER CRASHED"
+    finally:
+        env.close()
+
+
+def test_h4_user_cancel_is_still_a_cancel_not_a_failure():
+    env = Env()
+    try:
+        w = env.window
+        worker, _out = env.start_job()
+        w._cancel_requested = True
+        worker.running = False
+        w._light_worker_finished()
+        assert "CANCELLED" in w._activity_message.upper()
+        assert "failed" not in w._activity_message.lower()
+    finally:
+        env.close()

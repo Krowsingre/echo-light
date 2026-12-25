@@ -444,6 +444,10 @@ class EchoLightWindow(EchoWindow):
             else:
                 self._delete_session_folder(self._light_output_dir)
             self._cancel_requested = False
+        elif self._light_state == "fast":
+            # The worker ended but never reported a result or an error.
+            LOG.error("LIGHT_FAST_ENDED_WITHOUT_RESULT output=%s", self._light_output_dir)
+            self._light_worker_failed("The transcription engine stopped unexpectedly. Please try again.")
         self._refresh_light_history()
         if self._pending_close:
             self._pending_close = False
