@@ -130,8 +130,14 @@ class UpdateControls(QObject):
         saved = self.settings.available
         if saved and not updater.is_newer(saved.version, version):
             self.settings.available = None
-            updater.remove_downloads(self._folder)
+        if not self.settings.available and not updater.remove_downloads(self._folder):
+            # The installer that opened this version is still finishing.
+            QTimer.singleShot(10_000, self._clean_up)
         self._rest()
+
+    def _clean_up(self) -> None:
+        if not self._busy and not self.settings.available:
+            updater.remove_downloads(self._folder)
 
     # ---------- appearance ----------
     def place(self, width: int, height: int) -> None:

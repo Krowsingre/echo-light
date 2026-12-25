@@ -61,6 +61,9 @@ function CreateRoundRectRgn(Left, Top, Right, Bottom, Width, Height: Integer): T
 function SetWindowRgn(Wnd: HWND; Region: THandle; Redraw: BOOL): Integer;
   external 'SetWindowRgn@user32.dll stdcall';
 
+function SetWindowPos(Wnd, After: HWND; X, Y, Width, Height: Integer; Flags: UINT): BOOL;
+  external 'SetWindowPos@user32.dll stdcall';
+
 function StartedByEchoLight: Boolean;
 begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
@@ -79,8 +82,9 @@ begin
   Picture.Parent := Card;
   Picture.AutoSize := True;
   Picture.Bitmap.LoadFromFile(ExpandConstant('{param:CARD}'));
-  Card.SetBounds(StrToInt(ExpandConstant('{param:CARDX|0}')), StrToInt(ExpandConstant('{param:CARDY|0}')),
-    Picture.Bitmap.Width, Picture.Bitmap.Height);
+  { Set directly, as the form's own Left and Top can end up a pixel off. }
+  SetWindowPos(Card.Handle, 0, StrToInt(ExpandConstant('{param:CARDX|0}')), StrToInt(ExpandConstant('{param:CARDY|0}')),
+    Picture.Bitmap.Width, Picture.Bitmap.Height, $10 { SWP_NOACTIVATE });
   Corner := 2 * StrToInt(ExpandConstant('{param:CARDR|0}'));
   SetWindowRgn(Card.Handle, CreateRoundRectRgn(0, 0, Card.Width + 1, Card.Height + 1, Corner, Corner), False);
   Card.Show;

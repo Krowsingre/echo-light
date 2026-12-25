@@ -182,12 +182,16 @@ def download(release: Release, folder: Path, progress: Callable[[int], None]) ->
         raise UpdateError("The update could not be downloaded. Try again.") from exc
 
 
-def remove_downloads(folder: Path) -> None:
+def remove_downloads(folder: Path) -> bool:
+    """Delete downloaded installers. False if one is still in use."""
+    removed = True
     for path in [*folder.glob("Echo-Light-Setup-*"), *folder.glob("card.bmp")]:
         try:
             path.unlink()
         except OSError:
-            LOG.warning("UPDATE_DOWNLOAD_NOT_REMOVED path=%s", path)
+            LOG.info("UPDATE_DOWNLOAD_IN_USE path=%s", path)
+            removed = False
+    return removed
 
 
 # ---------------------------------------------------------------- installing
