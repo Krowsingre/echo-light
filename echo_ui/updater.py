@@ -216,7 +216,7 @@ def start_installer(path: Path, picture: Path, place: tuple[int, int, int]) -> s
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("_PYI")}
     x, y, radius = place
     try:
-        return subprocess.Popen([str(path), "/VERYSILENT", "/NORESTART", "/RELAUNCH=1", f"/CARD={picture}",
+        return subprocess.Popen([str(path), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1", f"/CARD={picture}",
                                  f"/CARDX={x}", f"/CARDY={y}", f"/CARDR={radius}"], env=env, close_fds=True)
     except OSError as exc:
         raise UpdateError("The update could not be started. Try again.") from exc
